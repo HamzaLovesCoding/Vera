@@ -1,0 +1,30 @@
+# Vera backend — pinned to the versions this prototype was built and tested with (Python 3.12+).
+# Install inside a virtual environment:  pip install -r requirements.txt
+
+# Web framework + server
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.34
+
+# Database
+sqlalchemy==2.1.9
+alembic==1.20.1
+psycopg[binary]==3.3.9
+
+# Settings / validation
+pydantic==2.14.4
+pydantic-settings==2.16.3
+email-validator==2.4.0
+
+# Security
+argon2-cffi==25.1.0      # server-side hashing of the login secret
+cryptography==50.0.2     # AES-256-GCM at-rest encryption
+PyJWT==2.15.1            # bearer tokens
+pynacl==1.6.2            # libsodium for the seed script and tests (the server never decrypts E2E fields)
+
+# HTTP client (ML service + Twilio)
+httpx==0.28.1
+
+# Tests
+pytest==9.2.0
+respx==0.23.1

@@ -1,0 +1,30 @@
+{
+  "_about": "Fixed test vectors generated with PyNaCl 1.6.2 (the backend's library), using made-up test-only keys. They prove the dashboard reads exactly what the backend and seed script write.",
+  "pwhash": {
+    "password": "correct horse battery staple",
+    "salt_b64": "AAECAwQFBgcICQoLDA0ODw==",
+    "opslimit": 2,
+    "memlimit": 67108864,
+    "kek_b64": "MlWQGedcwALrtZ1mbAY4wDHokurlgqzoXRFqa7CeFMA=",
+    "password_auth_key": "IJKg2bEjLvnC77bYpsz6HWSk9kp6CJ3Dvl4rZ5WgvXI="
+  },
+  "secretbox_text": {
+    "jk_b64": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+    "text": "Heard my name from the hallway. Felt tense, then steadier after the check-in. éè — 🌿",
+    "payload": "v1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXJSqsBWuIXW5WqU7yC6V/mdJ7iD3vVQ+8xf4iZlT2J+WamXKDWopc0rBlZ+WFG6c9xl9Ld7XyxYoLYWWhLvvHjftTJj2iUYa/TyzOQ1RotJ2i3tNiyGJrJdVHVYJhQOQJhb56waTgz2dMhNE="
+  },
+  "private_key": {
+    "kek_b64": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=",
+    "encrypted_private_key": "v1:BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFx/KUPcyjjYzpFCeK+y58cAKxzrFrUbVS1nqKNnG7cNME0jOaYZr9OmIr3Ouq5gwy",
+    "private_key_b64": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+    "public_key_b64": "zo060cy2M+x7cMF4FKXHbs0CloUFDTRHRboFhw5YfVk="
+  },
+  "sealed_grant": {
+    "sealed_key": "2DwdsX5iTGRh6mai7YtjF6OSZhHz4WuKxjIKG6+cThJ9w3S2F5kHFMbOL6WfCodOVy2KrChUjf2Z4GS84Ke6q1OAfzp95ysSKzN8sgEixzU=",
+    "jk_b64": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+  },
+  "fingerprint": {
+    "public_key_b64": "zo060cy2M+x7cMF4FKXHbs0CloUFDTRHRboFhw5YfVk=",
+    "fingerprint": "f20f6a39327fe114"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["VeraAudioRouteModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.veraaudioroute.VeraAudioRouteModule"]
+  }
+}
