@@ -4,15 +4,8 @@ plugins {
 }
 
 group = 'expo.modules.veraaudioroute'
-version = '0.1.0'
+version = '1.0.0'
 
 android {
   namespace "expo.modules.veraaudioroute"
-  defaultConfig {
-    versionCode 1
-    versionName "0.1.0"
-  }
-  lintOptions {
-    abortOnError false
-  }
 }

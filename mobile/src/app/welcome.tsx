@@ -1,48 +1,67 @@
-import { useRouter } from 'expo-router';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { setStatusBarStyle } from 'expo-status-bar';
+import { useCallback } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppText } from '../components/AppText';
-import { Notice } from '../components/Banners';
-import { Button } from '../components/Button';
-import { Screen } from '../components/Screen';
-import { API_URL } from '../config';
-import { useSession } from '../state/session';
-import { S } from '../strings';
-import { colors, space } from '../theme';
+import { S } from '../copy/strings';
+import { Body, Button, FadeIn, Icon } from '../ui/components';
+import { VeraMark } from '../ui/Logo';
+import { colors, font, radius, space, type } from '../ui/theme';
 
 export default function Welcome() {
-  const router = useRouter();
-  const { status, notice } = useSession();
-
-  if (status === 'loading') {
-    return (
-      <View style={styles.loading} accessibilityLabel={S.common.loading}>
-        <ActivityIndicator size="large" color={colors.primary} />
-      </View>
-    );
-  }
+  // The only dark screen. Set the status bar on focus rather than with
+  // <StatusBar>, which would stay light on the screens pushed on top of it.
+  useFocusEffect(
+    useCallback(() => {
+      setStatusBarStyle('light');
+      return () => setStatusBarStyle('dark');
+    }, []),
+  );
 
   return (
-    <Screen
-      testID="welcome-screen"
-      footer={
-        <>
-          <Button testID="go-register" label={S.auth.createAccount} onPress={() => router.push('/register')} large />
-          <Button testID="go-sign-in" label={S.auth.signIn} variant="secondary" onPress={() => router.push('/sign-in')} />
-        </>
-      }
-    >
-      <View style={styles.hero}>
-        <AppText variant="display">{S.auth.welcomeTitle}</AppText>
-        <AppText variant="body">{S.auth.welcomeBody}</AppText>
-      </View>
-      {notice ? <Notice text={notice} /> : null}
-      <AppText variant="muted">{S.auth.serverLabel(API_URL)}</AppText>
-    </Screen>
+    <View style={styles.root}>
+      <SafeAreaView style={styles.safe}>
+        <View style={styles.hero}>
+          <VeraMark size={236} variant="dark" animated />
+        </View>
+        <FadeIn delay={120} style={styles.copy}>
+          <Text style={styles.brand} accessibilityRole="header" accessibilityLabel={S.auth.welcomeTitle}>
+            {S.appName}
+          </Text>
+          <Body center style={{ color: colors.onNight }}>
+            {S.auth.welcomeBody}
+          </Body>
+          <View style={styles.privacy}>
+            <Icon name="lock-closed-outline" size={18} color={colors.sageMid} />
+            <Text style={styles.privacyText}>{S.auth.welcomePrivacy}</Text>
+          </View>
+        </FadeIn>
+        <FadeIn delay={220} style={{ gap: space.xs }}>
+          <Button label={S.auth.getStarted} variant="bright" trailingIcon="arrow-forward" onPress={() => router.push('/register')} />
+          <Button label={S.auth.haveAccount} variant="quietNight" onPress={() => router.push('/login')} />
+        </FadeIn>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
-  hero: { gap: space.md, paddingTop: space.xl },
+  root: { flex: 1, backgroundColor: colors.night },
+  safe: { flex: 1, paddingHorizontal: space.lg, paddingBottom: space.md, justifyContent: 'space-between' },
+  hero: { flex: 1, minHeight: 250, alignItems: 'center', justifyContent: 'center' },
+  copy: { alignItems: 'center', gap: space.sm, marginBottom: space.lg },
+  brand: { fontFamily: font.display, fontSize: 56, color: colors.onNight, letterSpacing: -1, lineHeight: 64 },
+  privacy: {
+    flexDirection: 'row',
+    gap: space.sm,
+    backgroundColor: colors.nightRaised,
+    borderColor: colors.nightLine,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: space.md,
+    marginTop: space.sm,
+    alignItems: 'flex-start',
+  },
+  privacyText: { flex: 1, fontFamily: font.medium, fontSize: type.small, color: colors.onNightMuted, lineHeight: type.small * 1.4 },
 });

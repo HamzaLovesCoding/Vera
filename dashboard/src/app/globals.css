@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+/* Same brand as the patient app (mobile/src/ui/theme.ts), tuned for a work tool:
+   neutral surfaces, the logo's overlap blue as the one accent, sand only for
+   caution. Red is not used on the dashboard. */
+@theme {
+  --color-bg: #f1f4f3;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f6f8f7;
+  --color-ink: #1f2a3a;
+  --color-muted: #556273;
+  /* Third text role: meta and captions. Kept at ~4.6:1 on white, unlike the app's decorative grey. */
+  --color-faint: #6b7684;
+  --color-line: rgb(31 42 58 / 0.12);
+  --color-hairline: rgb(31 42 58 / 0.07);
+  --color-primary: #41598a;
+  --color-primary-strong: #34497a;
+  --color-primary-soft: #e4e9f3;
+  --color-overlap: #7a8fb2;
+  --color-night: #1b2435;
+  --color-on-night: #f1f4f3;
+  --color-on-night-muted: #b3bdcc;
+  --color-sage-mid: #b3d1c6;
+  --color-sage-ink: #2c6152;
+  --color-sand: #faf0dc;
+  --color-sand-mid: #d9a95b;
+  --color-sand-ink: #7a5413;
+  --color-lavender-mid: #c9c1e8;
+  --color-lavender-strong: #8c7dd3;
+  --font-sans: var(--font-urbanist), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --shadow-soft: 0 1px 2px rgb(27 36 53 / 0.05);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  font-size: 17px;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-weight: 500;
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* One entrance per page, on the main content only. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rise {
+  animation: rise 0.4s var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise {
+    animation: none;
+  }
+}

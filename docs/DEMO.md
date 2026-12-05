@@ -1,77 +1,78 @@
 # 4-minute demo walkthrough
 
-This is a click-by-click run sheet for showing Vera. It is not a pitch: your team writes what you
-say. Timings are a guide.
+A suggested run-through of the *software*, for whoever is presenting. It is not the competition narrative; write that yourselves. Timings are targets.
 
-Everything shown is **synthetic demo data**, and both UIs label it that way. Say so out loud too.
+## Before you start (5 min, off-camera)
 
-## Before you start (5 minutes, not counted)
+1. Backend running with mock ML, freshly seeded:
+   ```bash
+   cd backend && source .venv/bin/activate && python -m scripts.seed_demo && uvicorn app.main:app --host 0.0.0.0 --port 8000
+   ```
+2. Dashboard running (`cd dashboard && npm run dev`), signed in as `clinician@demo.vera.test` / `vera-demo-clinician`, with **Alex (synthetic)** open in a browser tab.
+3. Phone (or iOS Simulator) signed in as **Casey**: `casey@demo.vera.test` / `vera-demo-patient`. Casey has no clinician yet, which is what the access demo needs.
+4. On the phone, Settings → Demo tools:
+   - Check-in sound result: `person_lunch`
+   - Check-in photo result: `living_room`
+   - Quick log recording result: `risk` (switch to `voice_inside` if you'd rather not show the support screen)
+   - Turn on "Use 5-second listening" (and "placeholder photo" if you're on a simulator)
+5. Phone volume low, Do Not Disturb on, Read aloud off.
+6. Set 1–3 trusted contacts for Casey (Settings → Trusted contacts) using teammates' numbers. Double tap opens Messages with the text ready; don't tap Send unless you mean it. (On the simulator, Messages isn't available and you'll see "This phone can't send texts.")
 
-1. Start the database, backend, dashboard and app as in the top-level `README.md`.
-2. Reset the demo so it starts clean: `cd backend && python -m seed --reset`.
-3. Window A, the phone: the app's web preview at http://localhost:8081 (or the dev build on a
-   phone). Sign in as `maya.demo@vera.example` / `vera-demo-2026`.
-4. Window B, the laptop: the dashboard at http://localhost:3000. Sign in as
-   `chen.demo@vera.example` / `vera-demo-2026`. Dr. Chen has a pending request to Maya.
-5. Keep `EXPO_PUBLIC_DEMO_SAFE_MODE=true` and `SAFETY_DRY_RUN=true` (the defaults), so the
-   988 and text steps show what would happen instead of calling or texting.
-6. If you want a specific result on screen, long-press the "Badge simulator" title to open the
-   demo scenario picker (it only works with mock ML).
+All data shown is synthetic. Say so once, out loud, at the start.
 
-## 0:00 to 0:20 — The home screen (Window A)
+---
 
-- Point out the "Synthetic demo data" banner, the badge simulator card and the one-tap 988 button.
-- Explain the four gestures on the badge: single press, long press, double tap, triple tap.
+## 0:00–0:20 · What you're looking at
+- Home screen: the **988 button is always at the top**, one tap.
+- "This is the badge simulator. The hardware button isn't built yet, so the four gestures are here on screen, using the same Bluetooth event format the badge will send."
+- Point at the "Synthetic demo data" label.
 
-## 0:20 to 1:30 — Check-in (single press)
+## 0:20–1:30 · Check-in (single press)
+1. Tap the round badge **once**. Feel/hear one buzz.
+2. "It grabs the audio right away. While that's analysed, one tap to rate distress." Tap **4**.
+3. Take the photo (or Skip).
+4. Results:
+   - **Sound:** "The mic picked up speech. Likely source: someone nearby."
+   - **Exact words** in quotes, then the neutral reading: *"This was said to someone else, about lunch. No threat detected."*
+   - **Around you:** scene description and the objects it found.
+5. Say the key line: *"It reports what the sensors detected. It never tells the person their experience isn't real. That came straight from the clinicians we talked to."*
+6. Tap **Try a short grounding exercise**, show the "5 things you can see" step using the objects the camera found, skip through.
+7. Rate after: **2**. Leave "Save the exact words" off. Finish.
 
-1. In the scenario picker, choose `person_lunch`.
-2. Press the big simulator button once. Rate distress (or skip).
-3. Show the result: speech detected, the exact words, the likely source, and the neutral reading
-   ("said to someone else, about lunch, no threat detected").
-4. Run the 5-4-3-2-1 grounding step. Point out that it uses the objects the camera result listed.
-5. Rate distress again.
-6. Optional second check-in with `next_room_unclear` or `models_disagree` to show the "Not sure"
-   state. Vera says unclear rather than guessing.
+Optional 15 s variant: switch the sound result to `unclear` and show that Vera says **"Unclear"** instead of guessing.
 
-Point to note: the wording reports what the sensors detected and never judges the experience.
-Every phrase is in `mobile/src/strings.ts`, and a test enforces the rule.
+## 1:30–2:15 · Quick log + safety (long press)
+1. **Hold** the badge for 2 seconds.
+2. Rate distress, tap **Start recording**, speak for a few seconds, **Stop**.
+3. Transcript appears. "The audio is deleted; only text is kept, encrypted on the phone."
+4. Tap **Continue**. With the `risk` scenario, the **support screen** opens immediately: calm, 988 call/text, text trusted contact. "No diagnosis, no alarm, just people to talk to. This is the only red in the app."
+5. Back to Vera.
 
-## 1:30 to 2:15 — Quick log and journal (long press)
+## 2:15–2:40 · Double and triple tap
+1. **Double-tap** the badge: two buzzes, then "Texting Sam and Riley in 5…" with a huge **Cancel**. Tap Cancel → "Cancelled. Nothing was sent." (Optionally let it run: Messages opens addressed to everyone, with the message and a map link.)
+2. **Triple-tap:** "Calling 988 in 5…" → Cancel.
+3. One sentence: "On Android it dials directly; on iPhone, Apple requires one confirmation tap, so we show the system prompt."
 
-1. Hold the simulator button for 2 seconds. Record a short reflection (on the web preview, a
-   placeholder recording is used). Answer "outside / inside / unsure".
-2. Show the transcribed text, correct a word, save. The audio is deleted; only the text is kept,
-   encrypted end to end.
-3. Open the Journal: the extracted type, theme, triggers, and distress before vs. after check-ins.
+## 2:40–3:30 · Sharing with a clinician
+1. Phone: Settings → Clinicians & sharing → **Create an invite code**.
+2. Dashboard: type the code → **Request access**. "Nothing is visible yet."
+3. Phone: **Approve** (point out the security code).
+4. Dashboard: Casey appears. Switch to the **Alex** tab:
+   - Banner: "not emergency monitoring".
+   - **Flags to discuss**: "More logged episodes after short sleep" and "Shift toward \"commanding voice\" reflections" (patterns built into Alex's synthetic data).
+   - Episodes per week with the sleep line, distress before vs after, triggers, themes.
+   - **Show reflections**: "These are decrypted here in the browser with the clinician's key. The server only stores ciphertext."
 
-Optional: choose `reflection_risk` in the picker (or include "safety demo" in the text) to show
-that a risk flag opens the calm support screen right away.
+## 3:30–4:00 · Control stays with the patient
+1. Phone (Casey): **Remove access**, confirm. It says it re-locked the journal with a new key.
+2. Dashboard: refresh Casey → "This patient has removed your access."
+3. Phone: Settings → **Who has viewed my data** shows the clinician's views and the revoke.
+4. Close: point at Settings → **Delete all my data** (don't press it on a seeded account mid-demo, or re-seed after).
 
-## 2:15 to 2:45 — Safety (double and triple tap)
+---
 
-1. Double tap: the phone vibrates, then a 5-second cancel window. Let it finish: safe mode shows
-   the exact text and location link that would go to the trusted contact.
-2. Triple tap: same cancel window, then safe mode shows that iOS would open the dialer with 988
-   (Android would place the call). See `docs/SAFETY.md` for why iOS and Android differ.
-
-## 2:45 to 3:45 — Sharing with a clinician (both windows)
-
-1. Window A: open Sharing. Under "Waiting for your answer" is Dr. Chen's request with a key
-   fingerprint. Window B: the dashboard's Account page shows the same fingerprint. Approve.
-2. Window B: open Maya. Show the "not for emergency monitoring" banner, episodes over time,
-   distress before vs. after, top triggers, themes, sleep, and the "Flags to discuss at next
-   appointment" panel. Open Reflections: the text is decrypted in the browser.
-3. Window A: open Access history. Dr. Chen's views are listed with times.
-4. Window A: Stop sharing with Dr. Chen.
-5. Window B: click anything. The next request is refused and the dashboard shows that the patient
-   has stopped sharing. Its keys are wiped from memory.
-
-## 3:45 to 4:00 — Privacy close
-
-- Raw audio and images are never stored. Free text is end-to-end encrypted. Structured data is
-  encrypted at rest. "Delete all my data" (Settings) removes everything.
-- It is a prototype: designed around HIPAA principles, not HIPAA-compliant. Details in
-  `docs/PRIVACY.md`.
-
-After the demo, run `python -m seed --reset` to restore the starting state.
+## If something goes wrong
+- **"Can't reach the Vera server"** → check `EXPO_PUBLIC_API_URL` / `NEXT_PUBLIC_API_URL` and that the backend is on `0.0.0.0:8000`.
+- **Journal says "Locked"** → sign out and back in; the journal key reloads from the server.
+- **Clinician page blank after re-seeding** → sign out of the dashboard; re-seeding changes all IDs.
+- **Mic result says "wasn't available"** on a simulator → allow microphone when asked, or use Demo tools; the mock ignores the audio content anyway.

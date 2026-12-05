@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest>=8
+# PyNaCl wraps libsodium. The server never decrypts journal text; this is only
+# used by the tests and the seed script to act as a "client" that encrypts.
+pynacl>=1.5

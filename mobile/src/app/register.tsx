@@ -1,93 +1,77 @@
-import { useRouter } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 
-import { AppText } from '../components/AppText';
-import { Notice } from '../components/Banners';
-import { Button } from '../components/Button';
-import { Screen } from '../components/Screen';
-import { TextField } from '../components/TextField';
-import { useDevice } from '../state/device';
-import { useSession } from '../state/session';
-import { AuthFailure } from '../state/sessionLogic';
-import { S } from '../strings';
-
-const MIN_PASSWORD = 10;
+import { api, ApiError } from '../api/client';
+import type { AuthOut } from '../api/types';
+import { S } from '../copy/strings';
+import { newIdentity, newJournalKey, sealKey, wrapIdentity } from '../crypto/e2e';
+import { useSession } from '../store/session';
+import { Body, Button, ErrorText, Field, Screen, Mark, Title } from '../ui/components';
 
 export default function Register() {
-  const router = useRouter();
-  const { register } = useSession();
-  const { setPrefs } = useDevice();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const signIn = useSession((s) => s.signIn);
 
-  const submit = async () => {
-    if (!name.trim()) return setError(S.auth.errorName);
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError(S.auth.errorEmail);
-    if (password.length < MIN_PASSWORD) return setError(S.auth.errorPasswordShort);
-    if (password !== confirm) return setError(S.auth.errorPasswordMismatch);
+  async function submit() {
     setBusy(true);
     setError(null);
-    setPrefs({ onboardingPending: true });
     try {
-      await register(email, password, name);
-    } catch (err) {
-      setPrefs({ onboardingPending: false });
-      setError(err instanceof AuthFailure ? err.message : S.common.errorGeneric);
+      // Keys are made on this phone. The server only ever gets the public key,
+      // the password-wrapped private key, and the journal key sealed to ourselves.
+      const identity = newIdentity();
+      const keys = wrapIdentity(identity, password);
+      const journalKey = newJournalKey();
+      const res = await api.post<AuthOut>(
+        '/auth/register',
+        {
+          email,
+          password,
+          role: 'patient',
+          display_name: name,
+          keys,
+          self_envelope: sealKey(journalKey, identity.publicKey),
+        },
+        { auth: false },
+      );
+      await signIn(res.token, res.user, res.keys, password, identity);
+      router.replace('/setup-contact');
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setError(S.auth.emailTaken);
+      else if (e instanceof ApiError && e.status === 422) setError(e.detail);
+      else setError(S.networkError);
+    } finally {
       setBusy(false);
     }
-  };
+  }
 
   return (
-    <Screen
-      title={S.auth.registerTitle}
-      back
-      testID="register-screen"
-      footer={
-        <>
-          <Button testID="register-submit" label={busy ? S.auth.working : S.auth.createAccount} onPress={submit} loading={busy} large />
-          <Button label={S.auth.switchToSignIn} variant="quiet" onPress={() => router.replace('/sign-in')} disabled={busy} />
-        </>
-      }
-    >
-      <TextField testID="register-name" label={S.auth.displayNameLabel} value={name} onChangeText={setName} autoComplete="given-name" editable={!busy} />
-      <TextField
-        testID="register-email"
-        label={S.auth.emailLabel}
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        autoComplete="email"
-        keyboardType="email-address"
-        textContentType="username"
-        editable={!busy}
-      />
-      <TextField
-        testID="register-password"
-        label={S.auth.passwordLabel}
+    <Screen>
+      <Mark size={56} />
+      <Title center>{S.auth.registerTitle}</Title>
+      <Body muted center>
+        {S.auth.registerSub}
+      </Body>
+      <Field label={S.auth.name} value={name} onChangeText={setName} autoComplete="given-name" />
+      <Field label={S.auth.email} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+      <Field
+        label={S.auth.password}
         hint={S.auth.passwordHint}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
         autoComplete="new-password"
-        textContentType="newPassword"
-        editable={!busy}
       />
-      <TextField
-        testID="register-confirm"
-        label={S.auth.passwordConfirmLabel}
-        value={confirm}
-        onChangeText={setConfirm}
-        secureTextEntry
-        autoComplete="new-password"
-        textContentType="newPassword"
-        editable={!busy}
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      <Button
+        label={S.auth.createAccount}
+        onPress={submit}
+        busy={busy}
+        disabled={!name || !email || password.length < 10}
       />
-      {error ? <Notice text={error} tone="notSure" /> : null}
-      <AppText variant="muted">{S.auth.privacyNote}</AppText>
     </Screen>
   );
 }

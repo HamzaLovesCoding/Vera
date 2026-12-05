@@ -1,66 +1,93 @@
 # Decisions
 
-Significant choices made while building Vera, with the reason for each.
+Each significant choice, why we made it, and what it costs. Newest at the bottom.
 
-## Overall
-- Contract-first build: docs/ARCHITECTURE.md fixes the API and crypto scheme so the backend, app and dashboard could be built in parallel.
-- Password never reaches the server: Argon2id on the client splits into a local key-encryption key and a login secret (see ARCHITECTURE.md).
-- Safety actions default to dry-run / demo-safe mode so development can never text or call anyone.
+### D1. Monorepo: `backend/`, `mobile/`, `dashboard/`, `docs/`
+One repo, so the API, both clients and the docs change together. No shared package between the two TypeScript apps. The duplication (types, the crypto helper) is small and keeps each app buildable on its own.
 
+### D2. Backend: FastAPI + SQLAlchemy 2 + Postgres; tests on SQLite
+Python so the ML teammate can work in the same language. Postgres in production (`docker-compose.yml` starts one). The test suite runs on in-memory SQLite so anyone can run `pytest` without installing Postgres. Models only use portable column types. **Cost:** a Postgres-only bug wouldn't show up in tests. Run the app on Postgres before the demo.
 
-## Dashboard
-- Next.js 16 (App Router) + React 19, all data fetched in the browser; ESLint 9 and TypeScript 5 because eslint-config-next doesn't support ESLint 10 / TS 7 yet.
-- Keys and the session token live in memory only (not sessionStorage): a reload, closed tab, sign-out or 15 idle minutes wipes them. Less convenient, but nothing is left in the browser.
-- Fingerprint shown from the public key derived from the decrypted private key, with a warning if it differs from the server's copy, so a swapped key on the server is visible.
-- KDF limits from /auth/params must be at least INTERACTIVE (and below sane maximums), so a bad server can't weaken key derivation.
-- Any 403 on a patient route wipes that patient's keys before the error reaches the page; a per-patient epoch discards keys from requests still in flight; the view's "revoked" state can't be left.
-- No caching: fetches use `cache: "no-store"` and patient data lives only in the open view's state. Titles never contain patient names (browser history).
-- The open patient view re-checks access every 30 s via GET /clinician/access-requests, not /clinician/patients, because the patient list writes an audit entry per patient on each call.
-- Reflections are requested with `?from=` set to the summary's first day (backend extra, not in the contract), so only the days on screen are downloaded and audit-logged.
-- Charts: before/after distress as a dumbbell, health as aligned small multiples (no dual axes), themes as small multiples; a blue/aqua palette checked for color-vision deficiency, no red. Every chart has a text summary and a table.
-- Crypto tests use vectors generated with PyNaCl (same as backend/client_crypto.py) to prove byte-for-byte interop.
-- Checks that need a running backend (scripts/smoke.mjs, `npm run test:integration`) are separate commands, so `npm test` never touches the network. Their throwaway accounts use the reserved .example domain and are deleted at the end.
+### D3. Tables created on startup, no migrations yet
+`Base.metadata.create_all` at startup. Fine for a prototype; add Alembic before the schema has real data to preserve.
 
-## Backend
-- FastAPI + SQLAlchemy 2 + Alembic + psycopg 3, plain synchronous routes, one migration (0001). Simple for the ML teammate to read; ml_client.py stays synchronous and is run in a threadpool.
-- `current_key_version` is 0 until the app uploads journal key v1 (`POST /keys/journal`); reflections and saved transcripts get 409 until then. Only the app can make the key; versions still start at 1 as in ARCHITECTURE.md.
-- Uploads are parsed by our own in-memory multipart reader (app/media.py), not `UploadFile`, because Starlette moves uploads over 1 MB to a temp file on disk. Buffers are wiped after each request; a test watches file opens during an upload.
-- At-rest format `a1:` + base64(nonce12 || ciphertext || tag) with the column name as AES-GCM associated data (a value copied into another column fails to decrypt) and JSON padded to 32-byte blocks (true/false and enum values have the same length). NULL stays NULL.
-- Email and display name are encrypted too; accounts are found by an HMAC of the normalized email. Separate HKDF sub-keys of DATA_ENCRYPTION_KEY make the email lookup, the fake KDF salts, invite-code hashes (codes are never stored) and the ML patient_ref.
-- Request bodies reject unknown fields, and 422 answers name the field but never echo the value (it can be ciphertext or a login secret).
-- Logs: no body logging anywhere, the access log's query string is redacted (`/auth/params?email=`), exception messages are dropped from crash tracebacks, and SQLAlchemy hides bound parameters.
-- ML errors map to calm answers: unreachable/timeout 503, malformed response 502, unknown mock_scenario 422.
-- mock_scenario can be forced by form field, query parameter or X-Mock-Scenario header, only while USE_MOCK_ML and ALLOW_MOCK_SCENARIO are true; MOCK_ML_SEED makes the mock sequence repeatable. In live mode the name is only forwarded as a header.
-- Insights call the ML service only when analysis is on, with the decrypted structured history (90 days, health days only while health sharing is on) under a pseudonymous patient_ref, never the database id or any free text. Results aren't stored.
-- Health data is left out of the clinician summary and insights whenever health sharing is off; `DELETE /health/daily` deletes it and turns sharing off.
-- A transcript sent while "save transcripts" is off gets 409 instead of being dropped silently, so the app knows it wasn't saved.
-- Audit entries copy the clinician's name (encrypted) and set their time in Python, so the log stays readable if the clinician deletes their account (clinician_id becomes NULL) and entries from one request keep their order. A revoked clinician's attempts are logged as `access_refused`.
-- DELETE /me spells out every table's delete in one transaction instead of relying only on ON DELETE CASCADE; a test fails if a new table isn't listed.
-- Twilio through its REST API with httpx (no SDK). Order: dry run, then not_configured, then a live send; 5 live texts per patient per 10 minutes (429) and Twilio failures give 502, so the app falls back to the SMS sheet. The location is never stored.
-- Tokens: HS256 JWT, 7 days for patients (phone) and 12 hours for clinicians (web). Every request reloads the user, so a deleted account's token stops working; there is no deny list (documented in PRIVACY.md).
-- Rate limits (login 5 per email and 30 per IP per 15 min, invite codes 10 per clinician per 15 min) are in memory: enough for a one-process prototype.
-- Plain dates in `from`/`to` mean whole days in `tz` (default DEFAULT_TIMEZONE). Small extensions beyond the contract are listed in docs/API.md.
-- client_crypto.py (PyNaCl) is only for the seed and tests, which act as real clients; a test fails if server code imports it or nacl.
-- The seed drives the real API in-process with real client crypto (Argon2id INTERACTIVE, secretbox, sealed keys) and then backdates times with SQL, so the demo data goes through the same validation as the apps' data. Demo keys come from public labels and the password is public (vera-demo-2026), so reseeds are reproducible; acceptable only because the data is synthetic.
-- The seed is idempotent, refuses partial or non-synthetic states, and `--reset` deletes only is_synthetic accounts, by id, so it still works after DATA_ENCRYPTION_KEY was replaced.
-- Tests block every Python network connection, loopback included, and remove proxy variables, because a local HTTP proxy could otherwise forward a request to the internet.
-- ml_stub_server.py refuses bodies over 25 MB and raises Starlette's spool limit, so the example ML service never writes uploads to disk either.
+### D4. Code is Python 3.9-compatible
+The dev machine has Python 3.9 (Xcode's). Code uses `Optional[...]` rather than `X | None` and lower-bound-only dependency pins, so it also runs on 3.11+.
 
-## Mobile
-- Expo SDK 58 development build (not Expo Go), Expo Router, TypeScript. BLE, HealthKit, libsodium (JSI) and our earbud-route module aren't in Expo Go. `ios/` and `android/` come from `npx expo prebuild` and are never committed.
-- Every native feature sits behind a small service with a `.web` file (and the badge behind a simulator), so the web preview runs the same screens with a generated demo sound and picture.
-- Safe mode (`EXPO_PUBLIC_DEMO_SAFE_MODE`) is on unless set to exactly `false`; in safe mode the call and text code never reaches the dialer or SMS sheet (unit-tested for iOS, Android and web). The server's dry run is shown as such.
-- Gestures are detected on the badge and sent as event codes (docs/BLE_SPEC.md v1); the same timings drive the on-screen simulator. Radio delay can't then turn a double tap into two single presses.
-- BLE: foreground only in v1, LESC "Just Works" bonding to one phone, and events older than 3 s are skipped with an attention vibration, so a delayed message never starts a safety action late. Just Works has no MITM protection; noted in the spec.
-- Crypto: react-native-libsodium (libsodium.js on the web). Tests check it byte for byte against PyNaCl vectors (same as backend/client_crypto.py), and the integration test decrypts the seed's journal. The secret key is cached in expo-secure-store on phones and in sessionStorage on the web preview.
-- Audio stays in memory (PCM ring buffer, WAV built in memory). expo-camera can only save a photo to a file, so the app reads the frame and deletes the file before uploading.
-- No microphone permission means no analysis and nothing saved; the screen says why. The camera is optional.
-- "Not sure" shows below 0.6 confidence and whenever the two vision models disagree. Model text that breaks the language rule is hidden by a runtime guard, not shown.
-- Results are read aloud only when earbuds/headphones are the audio route (local module `vera-audio-route`); an unknown route asks first.
-- Location permission is asked once, when the trusted contact is set up. On a double tap the phone looks up the location quietly during the 5-second cancel window (never a prompt then), uses it only for that text after the window ends, and drops it on cancel. The build has no "Always" location, motion or Face ID permission strings.
-- Apple Health via @kingstinct/react-native-healthkit (maintained, Nitro-based, has a config plugin), read only. Sleep counts toward the wake-up day with overlaps merged; steps come from Apple's statistics query, which avoids counting phone and watch twice; out-of-range values go up as null. Auto-sync of 7 days at most every 6 h while sharing is on; manual sync of 30 days. Android Health Connect is not built.
-- Stack.Protected gets explicit `redirectTo` values, because by default a signed-out user landed on sign-in instead of the welcome screen.
-- The access history shows the backend's action names in plain words; unknown names are shown with spaces.
-- TypeScript 6 no longer loads @types automatically, so tsconfig.json leaves the tests out and tsconfig.test.json adds the node and jest types.
-- Checks that need a backend (`npm run test:integration`, `npm run smoke:web` in jsdom) are separate from `npm test`, refuse servers that aren't local, mock ML and dry run, and delete what they create.
-- The ESP32 and Raspberry Pi badge references in docs/hardware are untested on hardware; the Pi file has `--self-test` for the payloads and gesture timings.
+### D5. One ML module with a mock switch
+`backend/ml_client.py` is the only file that talks to ML. `USE_MOCK_ML=true` returns realistic mocks from `ml_mocks.py`; `false` POSTs JSON to `ML_BASE_URL`. Responses are validated with pydantic, so a contract mismatch fails loudly instead of showing garbage. See [ML_CONTRACT.md](ML_CONTRACT.md).
+- `get_insights(patient_id, data)` takes the structured data as an argument instead of the ML service querying our database. That keeps a clean privacy boundary: the ML service only sees what we send.
+- `directed_at_user` is `"yes" | "no" | "unclear"` rather than a boolean, so the model can say it doesn't know.
+- Mock scenarios can be forced per request with an `X-Mock-Scenario` header (Settings → Demo tools), so every UI state can be shown on cue. Ignored when real models are on.
+
+### D6. ML text is checked against the language rule on the backend
+Model-written sentences are shown to patients, so `ml_client` replaces any that contain judging or diagnostic language. This is defence in depth; the ML service should still follow [LANGUAGE.md](LANGUAGE.md).
+
+### D7. Media goes up as base64 JSON, not multipart
+Multipart uploads in Starlette spill to a temporary file on disk above 1 MB. JSON keeps audio and images in memory so we can truthfully say they're never written to disk. **Cost:** about 33% bigger uploads; there's a 16 MB request cap.
+
+### D8. "Last 15 seconds": in-memory rolling buffer, opt-in
+The spec wants the 15 seconds *before* the press. We use `expo-audio`'s PCM stream into a 15-second ring buffer in memory, downsampled to 16 kHz mono, only while the app is open **and** "Keep the last 15 seconds ready" is on (iOS shows its mic indicator). If it's off, a check-in listens for the next 15 seconds instead (5 s in demo mode). **Why not always-on:** a phone that silently records in the background is a privacy and battery problem, and iOS would need a background audio mode, which App Review scrutinises. The better long-term answer is a mic on the badge with its own RAM-only buffer (v2 in [BADGE_BLE_SPEC.md](BADGE_BLE_SPEC.md)).
+
+### D9. Check-in flow order
+Press → audio is grabbed instantly and sent → distress rating (while it's analysed) → optional photo → results → optional grounding → distress after → save. Rating *before* is one tap with Skip, so it doesn't delay someone who's struggling.
+
+### D10. Discreet output: never out loud
+Results show on screen, with a vibration pattern (1 / 2 / 3 pulses) so they can be felt without looking. "Read aloud" is **off by default**, and even when on it only speaks if earbuds or headphones are connected at that moment (see D27). Otherwise the result says "Not read aloud" and nothing plays.
+
+### D11. E2E encryption design
+libsodium everywhere; see [PRIVACY.md](PRIVACY.md). A per-patient journal key is sealed to each reader's X25519 key. Password-wrapped private-key backup so a reinstall doesn't lose the journal. **Key rotation on revoke** re-encrypts everything on the phone. That's heavier than just deleting the envelope, but it's the only way a revoked clinician's cached key stops working. Writes with an old key version are refused (409), so a stale device can't keep using a revoked key.
+
+### D12. AES-256-GCM application-level encryption for structured data
+A SQLAlchemy column type encrypts JSON fields with a server key (`DATA_ENCRYPTION_KEY`), prefixed `v1:` for future key rotation. Timestamps and IDs stay plaintext so the database can sort and join. Charts are computed in Python, which is fine at this scale. In production you'd *also* use disk encryption on the database host.
+
+### D13. Auth: Argon2id + JWT
+Argon2id password hashes; 12-hour JWTs with a per-user `token_version` for instant invalidation. No refresh tokens or login rate limiting yet (listed in PRIVACY.md).
+
+### D14. Access is checked on every request, no caching
+`active_grant_or_403` queries the grant every time, so revoke is immediate. The dashboard also polls a non-audited endpoint every 20 s so a revoked clinician sees "access removed" without reloading.
+
+### D15. Mobile: Expo SDK 58 dev build, Expo Router, Zustand
+Dev build (not Expo Go) because HealthKit, BLE and libsodium are native. Expo Router for screens (`mobile/src/app`). Zustand for state; SecureStore (Keychain/Keystore) for the token, private key, journal key and preferences.
+
+### D16. libsodium on React Native: `react-native-libsodium`, with a patch
+It's the maintained JSI binding with the API we need (pwhash, sealed boxes, XChaCha20). **But** v1.7.0 doesn't compile on React Native 0.82+ (bridgeless only): it uses the removed `RCTCxxBridge`. `mobile/patches/react-native-libsodium+1.7.0.patch` gets the JS runtime from `RCTBridgeProxy` instead; `patch-package` reapplies it on every `npm install`. Also, its `'text'` output format always throws, so we decode bytes ourselves. **Check for an upstream fix before upgrading.** Android: the Java module wasn't changed and hasn't been built or tested.
+
+### D17. HealthKit: `@kingstinct/react-native-healthkit`, not `react-native-health`
+`react-native-health` is flagged unmaintained and untested on the New Architecture (which RN 0.88 requires). The kingstinct library is maintained and built for it. Costs one extra native dependency (`react-native-nitro-modules`). Steps use HealthKit statistics queries so iPhone + Watch steps aren't double-counted. Android Health Connect isn't implemented.
+
+### D18. 988 calling differs by platform
+- **Android:** with the `CALL_PHONE` permission (asked at runtime), triple tap places the call directly via `Intent.ACTION_CALL` (`expo-intent-launcher`). If refused, it opens the dialer.
+- **iOS:** Apple doesn't let apps place calls without confirmation. Opening `tel:988` shows the system "Call 988?" prompt and the user taps once more. The countdown screen says so.
+- Both paths go through a 5-second cancel window first. The on-screen "Call 988" button on the home screen opens the dialer immediately (one tap), since it's a deliberate on-screen action.
+- 988 is US-only. A non-US deployment needs local numbers.
+
+### D19. Trusted-contact texting: from the phone by default (superseded in part by D24)
+Originally Twilio-first. Now the default is the phone's own Messages app (D24); Twilio (plain `httpx`, no SDK, 5 alerts per 10 minutes) is an opt-in setting. Location is used for that message only and isn't stored.
+
+### D20. Clinician dashboard decrypts in the browser
+Patient pages are client components. Ciphertext and envelopes are fetched with the clinician's token and decrypted with `libsodium-wrappers-sumo` (the "sumo" build is needed for `crypto_pwhash`). The Next.js server never sees patient data. Charts use Recharts (one dependency, about 100 KB gzipped). Hand-drawn SVG was the alternative, but four chart types made Recharts worth it.
+
+### D21. The dashboard is not emergency monitoring
+Stated on every patient page. No alerts, no real-time feed. The risk-flag response happens on the patient's phone (the support screen), not on the clinician's side.
+
+### D22. Synthetic demo data
+`python -m scripts.seed_demo` creates four personas with 60 days of data and built-in patterns. Every row has `is_synthetic=true`, and both UIs show a "Synthetic demo data — not a real person" label. Demo passwords are test values in the seed script. Re-running replaces only synthetic accounts.
+
+### D23. Upstream workaround: Expo dev launcher on Xcode 27.0
+`expo-dev-launcher` 58.1.0 uses a SwiftUI API that only exists in the iOS 27.1 SDK but gates it on compiler version, so it fails to build on Xcode 27.0. `mobile/patches/expo-dev-launcher+58.1.0.patch` removes that (cosmetic) toolbar tweak. Drop the patch once the team is on Xcode 27.1+ or Expo ships a fix.
+
+### D24. Double tap texts 1–3 contacts from the phone's own number
+Settings → Trusted contacts holds up to three people, one message, and an "Add my location" toggle. Double tap opens the phone's Messages compose sheet addressed to all of them, with the message, a map link and the time filled in. **The user has to tap Send:** neither iOS nor Android lets an app send a text silently (on Android, `SEND_SMS` is restricted by Google Play to default SMS apps). What we gain: the text comes from the user's own number (contacts recognise it), and location never touches Vera's server. "Send without opening Messages" (off by default) sends through Twilio instead, with no tap but a Vera number; anyone Twilio can't reach falls back to the compose sheet. Location permission is asked when contacts are saved, not mid-alert. A 10-digit number is assumed to be US (+1) since 988 is US-only. Old single-contact rows are read transparently.
+
+### D25. Quick logs link to the latest check-in
+When an entry is created, the server links the patient's most recent check-in from the previous 2 hours (`journal_entries.checkin_id`, `ON DELETE SET NULL`), and the entry carries that check-in's result (sound source, distress before/after; never its transcript). Two hours because an older check-in is probably about something else. **Schema change:** there are no migrations (D3), so delete `backend/vera-dev.db` (or `docker compose down -v`) and re-seed.
+
+### D26. Theme shifts over time
+The extractor has a `commanding voice` theme (separate from `commenting voice`). The patient's journal shows a "How your themes are changing" card (last 3 weeks vs the 3 weeks before, counted on the phone). The insights mock adds a `Shift toward "<theme>" reflections` flag for the clinician. Alex's synthetic data shifts toward commanding voices in the last 3 weeks so the demo shows it.
+
+### D27. Earbud detection: a small local native module
+`mobile/modules/vera-audio-route` (no third-party dependency, ~40 lines of Swift/Kotlin) reports whether audio would go to earbuds or headphones (wired, Bluetooth, USB). Car audio, AirPlay and the speaker count as "out loud". While speaking, Vera pauses the mic stream: the stream holds iOS's audio session in record-only mode (nothing can play), and the buffer shouldn't capture Vera's own voice. **Untested with real earbuds** (the simulator has none); a Bluetooth speaker that reports as A2DP would be treated as earbuds.
+
+### D28. Visual design: warm, soft, rounded
+Both apps share one palette (cream `#F5F1EB`, walnut `#8A5A3B`, olive and lavender accents; every text pair passes WCAG AA, lowest 4.8:1), the Urbanist typeface, pill buttons, 26–34 px card radii, soft warm shadows and small motion (fade-and-lift on screens, a slow "breathing" halo on the badge, a press spring, a pulsing countdown dial). Motion uses React Native's built-in `Animated` with the native driver, so no Reanimated setup. Red still appears only for crisis actions (988 and the support screen). The distress scale runs olive → sand, never red. **Dependencies added:** `@expo-google-fonts/urbanist` (~400 KB of fonts, loaded at runtime), `@expo/vector-icons` (Ionicons only, ~0.4 MB font), `expo-font` (already in the native build). The dashboard uses `next/font/google`, which is built into Next and self-hosts the font at build time. The alternative was the system font and no icons: free, but noticeably plainer.

@@ -1,0 +1,46 @@
+diff --git a/node_modules/react-native-libsodium/ios/Libsodium.mm b/node_modules/react-native-libsodium/ios/Libsodium.mm
+index fbc745d..0d61803 100644
+--- a/node_modules/react-native-libsodium/ios/Libsodium.mm
++++ b/node_modules/react-native-libsodium/ios/Libsodium.mm
+@@ -1,9 +1,17 @@
+ #import "Libsodium.h"
+-#import <React/RCTBridge+Private.h>
++#import <objc/runtime.h>
++#import <React/RCTBridgeProxy.h>
+ #import <React/RCTUtils.h>
+ #import <React/RCTLog.h>
+ #import "react-native-libsodium.h"
+ 
++// Vera patch: React Native 0.82+ is bridgeless-only, so RCTCxxBridge is gone.
++// Legacy modules get an RCTBridgeProxy instead, which still exposes the JSI
++// runtime through -runtime (see React/Base/RCTBridgeProxy.mm).
++@interface RCTBridgeProxy (VeraJSIRuntime)
++- (void *)runtime;
++@end
++
+ @implementation Libsodium
+ 
+ @synthesize bridge=_bridge;
+@@ -13,14 +21,17 @@ RCT_EXPORT_MODULE()
+ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
+ 
+   RCTLogInfo(@"installing libsodium");
+-  RCTCxxBridge *cxxBridge = (RCTCxxBridge *)self.bridge;
+-  if (!cxxBridge.runtime) {
+-    RCTLogInfo(@"libsodium install failure: no cxx bridge runtime");
++  id bridge = self.bridge;
++  void *runtime = NULL;
++  if (bridge && [object_getClass(bridge) isSubclassOfClass:[RCTBridgeProxy class]]) {
++    runtime = [(RCTBridgeProxy *)bridge runtime];
++  }
++  if (!runtime) {
++    RCTLogInfo(@"libsodium install failure: no JSI runtime");
+     return nil;
+   }
+ 
+-  RCTLogInfo(@"calling installLibsodium with cxx bridge runtime");
+-  ReactNativeLibsodium::installLibsodium(*(facebook::jsi::Runtime *)cxxBridge.runtime);
++  ReactNativeLibsodium::installLibsodium(*(facebook::jsi::Runtime *)runtime);
+   return nil;
+ }
+ 

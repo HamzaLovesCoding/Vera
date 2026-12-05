@@ -1,165 +1,99 @@
-"""Login secret hashing, bearer tokens, fake KDF salts and the login rate limit."""
-
 from __future__ import annotations
 
-import base64
-import threading
-import time
-import uuid
-from collections import defaultdict, deque
-from datetime import UTC, datetime, timedelta
-from functools import lru_cache
+from datetime import timedelta
+from typing import Callable, Optional
 
 import jwt
 from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
 
-from app.config import get_settings
-from app.crypto_at_rest import keyed_hash, keyed_hash_bytes
+from .config import settings
+from .db import get_db
+from .models import AccessGrant, User, utcnow
 
-JWT_ALGORITHM = "HS256"
-JWT_ISSUER = "vera-backend"
-
-# libsodium crypto_pwhash Argon2id "interactive" limits, used by every client (ARCHITECTURE.md).
-KDF_OPSLIMIT = 2  # crypto_pwhash_OPSLIMIT_INTERACTIVE
-KDF_MEMLIMIT = 67108864  # crypto_pwhash_MEMLIMIT_INTERACTIVE (64 MiB)
-KDF_ALG = "argon2id13"
-
-
-# ---- emails --------------------------------------------------------------------------------
-
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
+_hasher = PasswordHasher()  # Argon2id with the library's current recommended parameters
+_bearer = HTTPBearer(auto_error=False)
+_ALG = "HS256"
 
 
-def email_lookup_hash(email: str) -> str:
-    return keyed_hash("vera-email-lookup-v1", normalize_email(email))
+def hash_password(password: str) -> str:
+    return _hasher.hash(password)
 
 
-def fake_kdf_salt(email: str) -> str:
-    """Deterministic salt for unknown emails, so /auth/params can't be used to find accounts."""
-    return base64.b64encode(keyed_hash_bytes("vera-fake-kdf-salt-v1", normalize_email(email))[:16]).decode()
-
-
-# ---- hashing the client's login secret -----------------------------------------------------
-
-@lru_cache
-def password_hasher() -> PasswordHasher:
-    s = get_settings()
-    return PasswordHasher(
-        time_cost=s.argon2_time_cost,
-        memory_cost=s.argon2_memory_cost_kib,
-        parallelism=s.argon2_parallelism,
-    )
-
-
-@lru_cache
-def _dummy_hash() -> str:
-    # Used to spend the same time on unknown emails as on real ones.
-    return password_hasher().hash(base64.b64encode(b"\0" * 32).decode())
-
-
-def hash_auth_key(auth_key_b64: str) -> str:
-    return password_hasher().hash(auth_key_b64)
-
-
-def verify_auth_key(stored_hash: str | None, auth_key_b64: str) -> bool:
+def verify_password(password_hash: str, password: str) -> bool:
     try:
-        return password_hasher().verify(stored_hash or _dummy_hash(), auth_key_b64) and stored_hash is not None
-    except (VerifyMismatchError, VerificationError, InvalidHashError):
+        return _hasher.verify(password_hash, password)
+    except (VerifyMismatchError, InvalidHashError):
         return False
 
 
-def needs_rehash(stored_hash: str) -> bool:
-    try:
-        return password_hasher().check_needs_rehash(stored_hash)
-    except InvalidHashError:
+# A real hash of a random string, so login takes the same time whether or not the email exists.
+_DUMMY_HASH = _hasher.hash("vera-timing-equaliser")
+
+
+def verify_password_or_dummy(user: Optional[User], password: str) -> bool:
+    if user is None:
+        verify_password(_DUMMY_HASH, password)
         return False
+    return verify_password(user.password_hash, password)
 
 
-# ---- tokens --------------------------------------------------------------------------------
-
-def token_lifetime(role: str) -> timedelta:
-    s = get_settings()
-    minutes = s.jwt_patient_expires_minutes if role == "patient" else s.jwt_clinician_expires_minutes
-    return timedelta(minutes=minutes)
-
-
-def create_access_token(user_id: uuid.UUID, role: str) -> tuple[str, int]:
-    now = datetime.now(UTC)
-    lifetime = token_lifetime(role)
+def create_token(user: User) -> str:
+    now = utcnow()
     payload = {
-        "sub": str(user_id),
-        "role": role,
-        "typ": "access",
-        "iss": JWT_ISSUER,
+        "sub": user.id,
+        "role": user.role,
+        "tv": user.token_version,
         "iat": int(now.timestamp()),
-        "exp": int((now + lifetime).timestamp()),
-        "jti": uuid.uuid4().hex,
+        "exp": int((now + timedelta(minutes=settings.jwt_ttl_minutes)).timestamp()),
     }
-    token = jwt.encode(payload, get_settings().jwt_secret, algorithm=JWT_ALGORITHM)
-    return token, int(lifetime.total_seconds())
+    return jwt.encode(payload, settings.jwt_secret, algorithm=_ALG)
 
 
-class TokenError(Exception):
-    pass
+def _unauthorized() -> HTTPException:
+    return HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in", headers={"WWW-Authenticate": "Bearer"})
 
 
-def decode_access_token(token: str) -> dict:
+def current_user(
+    creds: Optional[HTTPAuthorizationCredentials] = Depends(_bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    if creds is None:
+        raise _unauthorized()
     try:
-        payload = jwt.decode(
-            token,
-            get_settings().jwt_secret,
-            algorithms=[JWT_ALGORITHM],
-            issuer=JWT_ISSUER,
-            options={"require": ["exp", "iat", "sub", "iss"]},
-        )
-    except jwt.PyJWTError as exc:
-        raise TokenError("invalid token") from exc
-    if payload.get("typ") != "access":
-        raise TokenError("invalid token type")
-    return payload
+        payload = jwt.decode(creds.credentials, settings.jwt_secret, algorithms=[_ALG])
+    except jwt.PyJWTError:
+        raise _unauthorized()
+    user = db.get(User, payload.get("sub"))
+    # Deleted accounts and bumped token versions are rejected on every request.
+    if user is None or user.token_version != payload.get("tv"):
+        raise _unauthorized()
+    return user
 
 
-# ---- rate limiting (in memory, per process) ------------------------------------------------
+def require_role(role: str) -> Callable[..., User]:
+    def dep(user: User = Depends(current_user)) -> User:
+        if user.role != role:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"Only {role} accounts can do this")
+        return user
 
-class SlidingWindowLimiter:
-    """Counts events per key in a sliding time window. Good enough for one-process dev servers;
-    production would keep these counters in Redis so every server process shares them."""
-
-    def __init__(self) -> None:
-        self._events: dict[str, deque[float]] = defaultdict(deque)
-        self._lock = threading.Lock()
-
-    def _prune(self, key: str, window: float, now: float) -> deque[float]:
-        q = self._events[key]
-        while q and q[0] <= now - window:
-            q.popleft()
-        return q
-
-    def retry_after(self, key: str, limit: int, window: float) -> int | None:
-        """Seconds to wait if `key` already reached `limit` events in the window, else None."""
-        now = time.monotonic()
-        with self._lock:
-            q = self._prune(key, window, now)
-            if len(q) >= limit:
-                return max(1, int(q[0] + window - now) + 1)
-            return None
-
-    def hit(self, key: str, window: float) -> None:
-        now = time.monotonic()
-        with self._lock:
-            self._prune(key, window, now).append(now)
-
-    def clear(self, key: str) -> None:
-        with self._lock:
-            self._events.pop(key, None)
-
-    def reset(self) -> None:
-        with self._lock:
-            self._events.clear()
+    return dep
 
 
-login_limiter = SlidingWindowLimiter()
-invite_limiter = SlidingWindowLimiter()
-sms_limiter = SlidingWindowLimiter()
+require_patient = require_role("patient")
+require_clinician = require_role("clinician")
+
+
+def active_grant_or_403(db: Session, clinician: User, patient_id: str) -> AccessGrant:
+    """Checked on EVERY clinician request, with no caching, so a revoke takes effect immediately."""
+    grant = (
+        db.query(AccessGrant)
+        .filter_by(patient_id=patient_id, clinician_id=clinician.id, status="active")
+        .one_or_none()
+    )
+    if grant is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You don't have access to this patient's data")
+    return grant

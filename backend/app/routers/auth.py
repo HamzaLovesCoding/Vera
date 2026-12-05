@@ -1,108 +1,97 @@
-"""Sign-up and sign-in. The real password never reaches the server (see docs/ARCHITECTURE.md):
-the client derives `password_auth_key` from it with Argon2id, and we store argon2id(auth_key)."""
-
 from __future__ import annotations
 
-from typing import Annotated
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy.orm import Session
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from ..db import get_db
+from ..models import HealthDaily, InsightsCache, KeyEnvelope, User
+from ..schemas import AuthOut, KeyBackup, LoginIn, RegisterIn, SettingsIn, UserOut
+from ..security import create_token, current_user, hash_password, verify_password_or_dummy
 
-from app.config import get_settings
-from app.deps import DB
-from app.models import PatientSettings, User
-from app.presenters import user_out
-from app.schemas import AuthParams, LoginIn, LoginOut, RegisterIn, TokenOut
-from app.security import (
-    KDF_MEMLIMIT,
-    KDF_OPSLIMIT,
-    create_access_token,
-    email_lookup_hash,
-    fake_kdf_salt,
-    hash_auth_key,
-    login_limiter,
-    needs_rehash,
-    normalize_email,
-    verify_auth_key,
-)
-
-router = APIRouter(prefix="/auth", tags=["auth"])
-
-BAD_LOGIN = "Email or password is incorrect."
-TOO_MANY = "Too many sign-in attempts. Please wait a few minutes and try again."
+router = APIRouter(tags=["auth"])
 
 
-@router.get("/params", response_model=AuthParams, summary="KDF salt + limits for an email (fake but stable for unknown emails)")
-def auth_params(db: DB, email: Annotated[str, Query(min_length=3, max_length=320)]) -> AuthParams:
-    user = db.scalar(select(User).where(User.email_lookup == email_lookup_hash(email)))
-    if user is not None:
-        return AuthParams(kdf_salt=user.kdf_salt, opslimit=user.kdf_opslimit, memlimit=user.kdf_memlimit)
-    return AuthParams(kdf_salt=fake_kdf_salt(email), opslimit=KDF_OPSLIMIT, memlimit=KDF_MEMLIMIT)
+def _keys(user: User) -> KeyBackup:
+    return KeyBackup(
+        public_key=user.public_key or "",
+        wrapped_private_key=user.wrapped_private_key or "",
+        wrap_nonce=user.wrap_nonce or "",
+        wrap_salt=user.wrap_salt or "",
+        wrap_opslimit=user.wrap_opslimit or 1,
+        wrap_memlimit=user.wrap_memlimit or 8 * 1024 * 1024,
+    )
 
 
-@router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
-def register(body: RegisterIn, db: DB) -> TokenOut:
-    lookup = email_lookup_hash(body.email)
-    if db.scalar(select(User.id).where(User.email_lookup == lookup)) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists. Try signing in.")
+@router.post("/auth/register", response_model=AuthOut, status_code=201)
+def register(body: RegisterIn, db: Session = Depends(get_db)) -> AuthOut:
+    if db.query(User).filter_by(email=body.email).first():
+        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists")
+    if body.role == "patient" and not body.self_envelope:
+        raise HTTPException(422, "Patients must send their journal key envelope")
     user = User(
-        email_lookup=lookup,
-        email=normalize_email(body.email),
-        display_name=body.display_name,
+        email=body.email,
+        password_hash=hash_password(body.password),
         role=body.role,
-        password_hash=hash_auth_key(body.password_auth_key),
-        kdf_salt=body.kdf_salt,
-        kdf_opslimit=KDF_OPSLIMIT,
-        kdf_memlimit=KDF_MEMLIMIT,
-        public_key=body.public_key,
-        encrypted_private_key=body.encrypted_private_key,
-        is_synthetic=False,
+        display_name=body.display_name.strip(),
+        **body.keys.model_dump(),
     )
-    if body.role == "patient":
-        user.settings = PatientSettings(
-            analysis_enabled=False, save_context_transcripts=False, earbud_audio=False,
-            haptics=True, health_sharing_enabled=False, current_key_version=0,
-        )
     db.add(user)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists. Try signing in.")
-    db.refresh(user)
-    token, expires_in = create_access_token(user.id, user.role)
-    return TokenOut(access_token=token, expires_in=expires_in, user=user_out(user))
+    db.flush()
+    if body.role == "patient":
+        user.journal_key_version = 1
+        db.add(KeyEnvelope(patient_id=user.id, recipient_id=user.id, key_version=1, sealed_key=body.self_envelope))
+    db.commit()
+    return AuthOut(token=create_token(user), user=UserOut.model_validate(user), keys=_keys(user))
 
 
-@router.post("/login", response_model=LoginOut)
-def login(body: LoginIn, request: Request, db: DB) -> LoginOut:
-    s = get_settings()
-    lookup = email_lookup_hash(body.email)
-    ip = request.client.host if request.client else "unknown"
-    email_key, ip_key = f"email:{lookup}", f"ip:{ip}"
-    wait = (login_limiter.retry_after(email_key, s.login_max_failures_per_email, s.login_window_seconds)
-            or login_limiter.retry_after(ip_key, s.login_max_failures_per_ip, s.login_window_seconds))
-    if wait:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY, headers={"Retry-After": str(wait)})
+@router.post("/auth/login", response_model=AuthOut)
+def login(body: LoginIn, db: Session = Depends(get_db)) -> AuthOut:
+    user = db.query(User).filter_by(email=body.email).first()
+    if not verify_password_or_dummy(user, body.password):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email or password is incorrect")
+    assert user is not None
+    return AuthOut(token=create_token(user), user=UserOut.model_validate(user), keys=_keys(user))
 
-    user = db.scalar(select(User).where(User.email_lookup == lookup))
-    # verify_auth_key spends the same time whether or not the account exists.
-    if not verify_auth_key(user.password_hash if user else None, body.password_auth_key) or user is None:
-        login_limiter.hit(email_key, s.login_window_seconds)
-        login_limiter.hit(ip_key, s.login_window_seconds)
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, BAD_LOGIN)
 
-    login_limiter.clear(email_key)
-    if needs_rehash(user.password_hash):
-        user.password_hash = hash_auth_key(body.password_auth_key)
-        db.commit()
-    token, expires_in = create_access_token(user.id, user.role)
-    return LoginOut(
-        access_token=token,
-        expires_in=expires_in,
-        user=user_out(user),
-        kdf_salt=user.kdf_salt,
-        public_key=user.public_key,
-        encrypted_private_key=user.encrypted_private_key,
-    )
+@router.post("/auth/logout-all", status_code=204)
+def logout_all(user: User = Depends(current_user), db: Session = Depends(get_db)) -> Response:
+    user.token_version += 1
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/me", response_model=UserOut)
+def me(user: User = Depends(current_user)) -> User:
+    return user
+
+
+@router.patch("/me/settings", response_model=UserOut)
+def update_settings(body: SettingsIn, user: User = Depends(current_user), db: Session = Depends(get_db)) -> User:
+    if user.role != "patient":
+        raise HTTPException(403, "Only patients have these settings")
+    if body.analysis_enabled is not None:
+        user.analysis_enabled = body.analysis_enabled
+        if not body.analysis_enabled:
+            # Turning analysis off also removes anything the insights service produced.
+            db.query(InsightsCache).filter_by(patient_id=user.id).delete()
+    if body.health_sharing_enabled is not None:
+        user.health_sharing_enabled = body.health_sharing_enabled
+        if not body.health_sharing_enabled:
+            # Stopping sharing deletes every synced health day, not just future syncs.
+            db.query(HealthDaily).filter_by(patient_id=user.id).delete()
+    db.commit()
+    return user
+
+
+@router.delete("/me", status_code=204)
+def delete_everything(user: User = Depends(current_user), db: Session = Depends(get_db)) -> Response:
+    """Delete the account and every row that belongs to it.
+
+    Every patient-owned table has ON DELETE CASCADE to users.id, so deleting the
+    user row removes check-ins, journal entries, health data, key envelopes,
+    trusted contact, invites, access grants, audit log and cached insights in one
+    transaction. tests/test_delete_all.py checks each table is empty afterwards.
+    """
+    db.delete(user)
+    db.commit()
+    return Response(status_code=204)

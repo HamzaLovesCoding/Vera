@@ -1,456 +1,329 @@
-"""Request and response bodies (Pydantic v2). These generate the OpenAPI docs at /docs."""
+"""Request and response bodies for the public API.
 
+Binary crypto values (keys, nonces, ciphertext) are libsodium base64
+"URLSAFE_NO_PADDING" strings, which is the libsodium default on both clients.
+"""
 from __future__ import annotations
 
-import uuid
+import re
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, List, Literal, Optional
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints, model_validator
 
-from app import e2e
-from ml_client import AudioResult, ContextResult, Insights, JournalExtraction, VisionResult  # noqa: F401 (re-exported)
-
-PublicKey = Annotated[str, AfterValidator(e2e.check_public_key)]
-KdfSalt = Annotated[str, AfterValidator(e2e.check_kdf_salt)]
-AuthKey = Annotated[str, AfterValidator(e2e.check_auth_key)]
-SealedKey = Annotated[str, AfterValidator(e2e.check_sealed_key)]
-EncryptedPrivateKey = Annotated[str, AfterValidator(e2e.check_encrypted_private_key)]
-TextCiphertext = Annotated[str, AfterValidator(e2e.check_text_ciphertext)]
-Distress = Annotated[int, Field(ge=1, le=5)]
-Confidence = Annotated[float, Field(ge=0, le=1)]
-ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-Trigger = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 Role = Literal["patient", "clinician"]
-SourceLabel = Literal["tv", "phone_speaker", "next_room", "person_nearby", "radio_music", "unknown"]
-Threat = Literal["none", "unclear", "possible"]
-EntryType = Literal["voice", "vision", "misreading", "other"]
-VoiceLocation = Literal["outside", "inside", "unsure"]
-CheckInSource = Literal["badge", "simulator", "app"]
+B64 = Annotated[str, StringConstraints(min_length=1, max_length=400_000, pattern=r"^[A-Za-z0-9_-]+$")]
+DistressInt = Annotated[int, Field(ge=1, le=5)]
 
 
-class StrictIn(BaseModel):
-    """Request bodies reject unknown fields, so typos fail loudly instead of being ignored."""
-    model_config = ConfigDict(extra="forbid")
+class Orm(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
 
 
-# ---- auth ----------------------------------------------------------------------------------
-
-class AuthParams(BaseModel):
-    kdf_salt: str
-    opslimit: int
-    memlimit: int
-    alg: Literal["argon2id13"] = "argon2id13"
+# ---- auth -----------------------------------------------------------------
 
 
-class RegisterIn(StrictIn):
-    email: EmailStr
-    password_auth_key: AuthKey
+class KeyBackup(BaseModel):
+    """The user's X25519 private key, encrypted on-device with an Argon2id key from their password."""
+
+    public_key: B64
+    wrapped_private_key: B64
+    wrap_nonce: B64
+    wrap_salt: B64
+    wrap_opslimit: int = Field(ge=1, le=10)
+    wrap_memlimit: int = Field(ge=8 * 1024 * 1024, le=1024 * 1024 * 1024)
+
+
+class RegisterIn(BaseModel):
+    email: str = Field(max_length=320)
+    password: str = Field(min_length=10, max_length=256)
     role: Role
-    display_name: ShortText
-    kdf_salt: KdfSalt
-    public_key: PublicKey
-    encrypted_private_key: EncryptedPrivateKey
+    display_name: str = Field(min_length=1, max_length=120)
+    keys: KeyBackup
+    # Patients only: their new journal key, sealed to their own public key (version 1).
+    self_envelope: Optional[str] = Field(default=None, max_length=1000, pattern=r"^[A-Za-z0-9_-]+$")
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+            raise ValueError("Enter a valid email address")
+        return v
 
 
-class LoginIn(StrictIn):
-    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=320)]
-    password_auth_key: AuthKey
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        return v.strip().lower()
 
 
-class SettingsOut(BaseModel):
-    analysis_enabled: bool
-    save_context_transcripts: bool
-    earbud_audio: bool
-    haptics: bool
-    health_sharing_enabled: bool
-    current_key_version: int
-
-
-class SettingsPatch(StrictIn):
-    analysis_enabled: bool | None = None
-    save_context_transcripts: bool | None = None
-    earbud_audio: bool | None = None
-    haptics: bool | None = None
-    health_sharing_enabled: bool | None = None
-
-
-class UserOut(BaseModel):
-    id: uuid.UUID
+class UserOut(Orm):
+    id: str
     email: str
     role: Role
     display_name: str
     is_synthetic: bool
-    public_key: str
-    created_at: datetime
-    settings: SettingsOut | None = None
+    analysis_enabled: bool
+    health_sharing_enabled: bool
+    journal_key_version: int
+    public_key: Optional[str]
 
 
-class TokenOut(BaseModel):
-    access_token: str
-    token_type: Literal["bearer"] = "bearer"
-    expires_in: int = Field(description="Seconds until the token expires")
+class AuthOut(BaseModel):
+    token: str
     user: UserOut
+    keys: KeyBackup
 
 
-class LoginOut(TokenOut):
-    kdf_salt: str
-    public_key: str
-    encrypted_private_key: str
+class SettingsIn(BaseModel):
+    analysis_enabled: Optional[bool] = None
+    health_sharing_enabled: Optional[bool] = None
 
 
-# ---- journal keys --------------------------------------------------------------------------
+# ---- e2e ------------------------------------------------------------------
 
-class JournalGrantOut(BaseModel):
+
+class E2EBlob(BaseModel):
+    ciphertext: B64
+    nonce: B64
+    key_version: int = Field(ge=1)
+
+
+class EnvelopeOut(BaseModel):
+    patient_id: str
     key_version: int
     sealed_key: str
-    patient_id: uuid.UUID
 
 
-class GrantIn(StrictIn):
-    recipient_user_id: uuid.UUID
-    sealed_key: SealedKey
+class RotateEnvelope(BaseModel):
+    recipient_id: str
+    sealed_key: B64
 
 
-class NewJournalKeyIn(StrictIn):
-    key_version: Annotated[int, Field(ge=1)]
-    grants: Annotated[list[GrantIn], Field(min_length=1, max_length=50)]
+class ReencryptedItem(BaseModel):
+    id: str
+    ciphertext: B64
+    nonce: B64
 
 
-class NewJournalKeyOut(BaseModel):
-    key_version: int
-    current_key_version: int
-    recipient_user_ids: list[uuid.UUID]
+class RotateIn(BaseModel):
+    new_version: int = Field(ge=2)
+    envelopes: List[RotateEnvelope]
+    entries: List[ReencryptedItem]
+    checkins: List[ReencryptedItem]
 
 
-class RecipientOut(BaseModel):
-    user_id: uuid.UUID
-    display_name: str
-    role: Role
-    public_key: str
-    fingerprint: str
+# ---- check-ins ------------------------------------------------------------
 
 
-# ---- check-ins -----------------------------------------------------------------------------
+class AnalyzeIn(BaseModel):
+    # Standard base64. Either or both may be sent: the phone sends audio the moment
+    # the button is pressed, then the photo once the user has taken it.
+    audio_b64: Optional[str] = Field(default=None, max_length=6_000_000)
+    audio_mime: str = Field(default="audio/mp4", max_length=64)
+    image_b64: Optional[str] = Field(default=None, max_length=6_000_000)
+    image_mime: str = Field(default="image/jpeg", max_length=64)
 
-class AnalyzeOut(BaseModel):
-    audio: AudioResult
-    context: ContextResult | None
-    vision: VisionResult | None
 
-
-class CheckInIn(StrictIn):
-    started_at: datetime
-    source: CheckInSource
-    distress_before: Distress | None = None
-    distress_after: Distress | None = None
-    speech_detected: bool
-    source_label: SourceLabel | None = None
-    own_voice: bool | None = None
-    threat: Threat | None = None
-    directed_at_user: bool | None = None
-    audio_confidence: Confidence
-    vision_confidence: Confidence | None = None
-    vision_models_agree: bool | None = None
+class CheckInIn(BaseModel):
+    occurred_at: Optional[datetime] = None
+    distress_before: Optional[DistressInt] = None
+    distress_after: Optional[DistressInt] = None
+    speech_detected: Optional[bool] = None
+    source_label: Optional[str] = Field(default=None, max_length=32)
+    own_voice: Optional[bool] = None
+    threat: Optional[Literal["none", "unclear", "possible"]] = None
+    vision_confident: Optional[bool] = None
     grounding_completed: bool = False
-    transcript_ciphertext: TextCiphertext | None = None
-    key_version: Annotated[int, Field(ge=1)] | None = None
-
-    @model_validator(mode="after")
-    def _transcript_needs_key_version(self):
-        if self.transcript_ciphertext is not None and self.key_version is None:
-            raise ValueError("key_version is required when transcript_ciphertext is sent")
-        return self
+    transcript: Optional[E2EBlob] = None
 
 
-class CheckInPatch(StrictIn):
-    distress_before: Distress | None = None
-    distress_after: Distress | None = None
-    grounding_completed: bool | None = None
+class CheckInPatch(BaseModel):
+    distress_after: Optional[DistressInt] = None
+    grounding_completed: Optional[bool] = None
 
 
 class CheckInOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    patient_id: uuid.UUID
+    id: str
     created_at: datetime
-    started_at: datetime
-    source: CheckInSource
-    distress_before: int | None
-    distress_after: int | None
-    speech_detected: bool
-    source_label: SourceLabel | None
-    own_voice: bool | None
-    threat: Threat | None
-    directed_at_user: bool | None
-    audio_confidence: float
-    vision_confidence: float | None
-    vision_models_agree: bool | None
+    distress_before: Optional[int]
+    distress_after: Optional[int]
+    speech_detected: Optional[bool]
+    source_label: Optional[str]
+    own_voice: Optional[bool]
+    threat: Optional[str]
+    vision_confident: Optional[bool]
     grounding_completed: bool
-    transcript_ciphertext: str | None
-    key_version: int | None
+    transcript: Optional[E2EBlob]
+    is_synthetic: bool
 
 
-# ---- reflections ---------------------------------------------------------------------------
-
-class TranscribeOut(BaseModel):
-    text: str
+# ---- journal --------------------------------------------------------------
 
 
-class ExtractIn(StrictIn):
-    text: Annotated[str, StringConstraints(min_length=1, max_length=20000)]
-    mock_scenario: str | None = Field(default=None, description="Demo only (USE_MOCK_ML=true). See docs/ML_CONTRACT.md.")
+class TranscribeIn(BaseModel):
+    audio_b64: str = Field(max_length=12_000_000)
+    audio_mime: str = Field(default="audio/mp4", max_length=64)
 
 
-class ReflectionIn(StrictIn):
-    recorded_at: datetime
-    text_ciphertext: TextCiphertext
-    key_version: Annotated[int, Field(ge=1)]
-    type: EntryType
-    theme: ShortText
-    distress_before: Distress | None = None
-    distress_after: Distress | None = None
-    extracted_distress: Distress | None = None
-    triggers: Annotated[list[Trigger], Field(max_length=20)] = []
-    voice_location: VoiceLocation | None = None
+class ExtractIn(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+class EntryFields(BaseModel):
+    type: Literal["voice", "vision", "misreading", "other"]
+    theme: str = Field(max_length=120)
+    distress: int = Field(ge=1, le=5)
+    triggers: List[str] = Field(default_factory=list, max_length=20)
     risk_flag: bool = False
+    perceived_location: Optional[Literal["outside", "inside", "unsure"]] = None
+    extracted_by: Literal["ml", "user", "ml_edited"] = "ml"
 
 
-class ReflectionPatch(StrictIn):
-    recorded_at: datetime | None = None
-    text_ciphertext: TextCiphertext | None = None
-    key_version: Annotated[int, Field(ge=1)] | None = None
-    type: EntryType | None = None
-    theme: ShortText | None = None
-    distress_before: Distress | None = None
-    distress_after: Distress | None = None
-    extracted_distress: Distress | None = None
-    triggers: Annotated[list[Trigger], Field(max_length=20)] | None = None
-    voice_location: VoiceLocation | None = None
-    risk_flag: bool | None = None
-
-    @model_validator(mode="after")
-    def _ciphertext_and_version_together(self):
-        sent = self.model_fields_set
-        if ("text_ciphertext" in sent) != ("key_version" in sent):
-            raise ValueError("send text_ciphertext and key_version together")
-        if "text_ciphertext" in sent and self.text_ciphertext is None:
-            raise ValueError("text_ciphertext can't be null")
-        for required in ("recorded_at", "type", "theme", "triggers", "risk_flag"):
-            if required in sent and getattr(self, required) is None:
-                raise ValueError(f"{required} can't be null")
-        return self
+class EntryIn(BaseModel):
+    occurred_at: Optional[datetime] = None
+    fields: EntryFields
+    text: E2EBlob
 
 
-class ReflectionOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class EntryPatch(BaseModel):
+    fields: Optional[EntryFields] = None
+    text: Optional[E2EBlob] = None
+    occurred_at: Optional[datetime] = None
 
-    id: uuid.UUID
-    patient_id: uuid.UUID
-    recorded_at: datetime
+
+class EntryOut(BaseModel):
+    id: str
+    occurred_at: datetime
     created_at: datetime
-    edited_at: datetime | None
-    text_ciphertext: str
-    key_version: int
-    type: EntryType
-    theme: str
-    distress_before: int | None
-    distress_after: int | None
-    extracted_distress: int | None
-    triggers: list[str]
-    voice_location: VoiceLocation | None
-    risk_flag: bool
+    updated_at: datetime
+    fields: EntryFields
+    text: E2EBlob
+    # Result of the latest check-in before this entry, if there was one in the
+    # preceding LINK_CHECKIN_WITHIN. Its transcript is left out.
+    latest_checkin: Optional[CheckInOut] = None
+    is_synthetic: bool
 
 
-class JournalItem(BaseModel):
-    kind: Literal["checkin", "reflection"]
-    at: datetime
-    item: CheckInOut | ReflectionOut
+# ---- access ---------------------------------------------------------------
 
-
-# ---- safety --------------------------------------------------------------------------------
-
-PhoneE164 = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+[1-9][0-9]{7,14}$")]
-
-
-class TrustedContactIO(StrictIn):
-    name: ShortText
-    phone_e164: PhoneE164
-    preset_message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
-
-
-class TextContactIn(StrictIn):
-    lat: Annotated[float, Field(ge=-90, le=90)] | None = None
-    lon: Annotated[float, Field(ge=-180, le=180)] | None = None
-    accuracy_m: Annotated[float, Field(ge=0, le=100000)] | None = None
-
-
-class TextContactOut(BaseModel):
-    mode: Literal["sent", "dry_run", "not_configured"]
-    message_preview: str
-    to_masked: str
-
-
-# ---- sharing -------------------------------------------------------------------------------
 
 class InviteOut(BaseModel):
-    code: str = Field(description="Shown as ABCD-EFGH; accepted with or without the dash, any case")
+    code: str
     expires_at: datetime
 
 
-class ClinicianInfo(BaseModel):
-    user_id: uuid.UUID
-    display_name: str
-    email: str
-    public_key: str
-    fingerprint: str
+class RequestAccessIn(BaseModel):
+    code: str = Field(min_length=4, max_length=16)
+
+
+class GrantOut(BaseModel):
+    id: str
+    status: str
+    created_at: datetime
+    approved_at: Optional[datetime]
+    ended_at: Optional[datetime]
+    patient_id: str
+    patient_name: str
+    clinician_id: str
+    clinician_name: str
+    clinician_email: str
+    clinician_public_key: Optional[str]
     is_synthetic: bool
 
 
-class PatientAccessRequestOut(BaseModel):
-    id: uuid.UUID
-    clinician: ClinicianInfo
-    requested_at: datetime
+class ApproveIn(BaseModel):
+    key_version: int = Field(ge=1)
+    sealed_key: B64
 
 
-class ApproveGrantIn(StrictIn):
-    key_version: Annotated[int, Field(ge=1)]
-    sealed_key: SealedKey
-
-
-class ApproveIn(StrictIn):
-    grants: Annotated[list[ApproveGrantIn], Field(max_length=500)] = []
-
-
-class ActiveLinkOut(BaseModel):
-    id: uuid.UUID
-    status: Literal["active"] = "active"
-    clinician: ClinicianInfo
-    approved_at: datetime
-
-
-class AuditEntryOut(BaseModel):
-    at: datetime
-    clinician_display_name: str
+class AuditOut(Orm):
+    id: str
+    clinician_name: str
     action: str
     resource: str
+    at: datetime
 
 
-# ---- clinician -----------------------------------------------------------------------------
-
-class AccessRequestIn(StrictIn):
-    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=20)]
+# ---- safety ---------------------------------------------------------------
 
 
-class AccessRequestCreated(BaseModel):
-    id: uuid.UUID
-    status: Literal["pending"] = "pending"
+MAX_ALERT_CONTACTS = 3
 
 
-class PatientBrief(BaseModel):
-    patient_id: uuid.UUID
-    display_name: str
-    is_synthetic: bool
+class ContactIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    phone: str = Field(max_length=24)
+
+    @field_validator("name")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Add their name")
+        return v
+
+    @field_validator("phone")
+    @classmethod
+    def _e164(cls, v: str) -> str:
+        v = re.sub(r"[\s().-]", "", v)
+        # Vera is US-only for now (988), so a bare 10-digit number is treated as +1.
+        if re.fullmatch(r"[2-9]\d{9}", v):
+            v = "+1" + v
+        elif re.fullmatch(r"1[2-9]\d{9}", v):
+            v = "+" + v
+        if not re.fullmatch(r"\+[1-9]\d{6,14}", v):
+            raise ValueError("Use the full number with country code, like +15551234567")
+        return v
 
 
-class ClinicianRequestOut(BaseModel):
-    id: uuid.UUID
-    status: Literal["pending", "active", "denied", "revoked"]
-    requested_at: datetime
-    approved_at: datetime | None
-    denied_at: datetime | None
-    revoked_at: datetime | None
-    patient: PatientBrief
+class SafetyContactsIn(BaseModel):
+    """The people a double tap texts (1-3), the message they get, and whether location is added."""
+
+    contacts: List[ContactIn] = Field(min_length=1, max_length=MAX_ALERT_CONTACTS)
+    message: str = Field(min_length=1, max_length=300)
+    include_location: bool = True
+
+    @field_validator("contacts")
+    @classmethod
+    def _unique(cls, v: List[ContactIn]) -> List[ContactIn]:
+        if len({c.phone for c in v}) != len(v):
+            raise ValueError("Each contact needs a different number")
+        return v
 
 
-class ClinicianPatientOut(BaseModel):
-    patient_id: uuid.UUID
-    display_name: str
-    is_synthetic: bool
-    linked_since: datetime
+class AlertIn(BaseModel):
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
 
 
-class SummaryPatient(BaseModel):
-    patient_id: uuid.UUID
-    display_name: str
-    is_synthetic: bool
-    linked_since: datetime
-    analysis_enabled: bool
-    health_sharing_enabled: bool
+class AlertOut(BaseModel):
+    """Result of the optional server-sent alert. When sent is false, the phone sends it itself."""
+
+    sent: bool
+    via: Literal["twilio", "none"]
+    reason: Optional[str] = None
+    sent_to: int = 0
+    # Numbers Twilio couldn't reach; the phone texts these itself.
+    unsent: List[str] = []
 
 
-class EpisodesDay(BaseModel):
-    date: date
-    checkins: int
-    reflections: int
+# ---- health ---------------------------------------------------------------
 
 
-class DistressPair(BaseModel):
-    date: date
-    before: int
-    after: int
+class HealthDayIn(BaseModel):
+    day: date
+    sleep_hours: Optional[float] = Field(default=None, ge=0, le=24)
+    resting_hr: Optional[float] = Field(default=None, ge=20, le=250)
+    hrv_ms: Optional[float] = Field(default=None, ge=0, le=500)
+    steps: Optional[int] = Field(default=None, ge=0, le=200_000)
 
 
-class DistressSummary(BaseModel):
-    avg_before: float | None
-    avg_after: float | None
-    pairs: list[DistressPair]
-
-
-class TriggerCount(BaseModel):
-    trigger: str
-    count: int
-
-
-class ThemeWeek(BaseModel):
-    week_start: date
-    theme: str
-    count: int
-
-
-class HealthDayOut(BaseModel):
-    date: date
-    sleep_minutes: int | None
-    resting_hr: float | None
-    hrv_ms: float | None
-    steps: int | None
-
-
-class SummaryOut(BaseModel):
-    patient: SummaryPatient
-    days: int
-    timezone: str
-    episodes_by_day: list[EpisodesDay]
-    distress: DistressSummary
-    top_triggers: list[TriggerCount]
-    themes_by_week: list[ThemeWeek]
-    health_by_day: list[HealthDayOut]
-
-
-class KeyGrantOut(BaseModel):
-    key_version: int
-    sealed_key: str
-
-
-class InsightsDisabled(BaseModel):
-    disabled: Literal[True] = True
-
-
-# ---- health --------------------------------------------------------------------------------
-
-class HealthDayIn(StrictIn):
-    date: date
-    sleep_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
-    resting_hr: Annotated[float, Field(ge=20, le=250)] | None = None
-    hrv_ms: Annotated[float, Field(ge=0, le=500)] | None = None
-    steps: Annotated[int, Field(ge=0, le=300000)] | None = None
-
-
-class HealthUpsertIn(StrictIn):
-    days: Annotated[list[HealthDayIn], Field(min_length=1, max_length=400)]
-
-
-class HealthUpsertOut(BaseModel):
-    upserted: int
+class HealthUploadIn(BaseModel):
+    days: List[HealthDayIn] = Field(max_length=400)

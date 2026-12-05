@@ -2,24 +2,25 @@ import AVFoundation
 import ExpoModulesCore
 
 public class VeraAudioRouteModule: Module {
+  // Outputs that only the wearer can hear. Car audio, AirPlay and HDMI are
+  // deliberately excluded: they play out loud.
+  private static let privateOutputs: Set<AVAudioSession.Port> = [
+    .headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE,
+  ]
+  // While the mic stream holds the session in .record, currentRoute has no
+  // outputs, so a headset microphone is the next best sign of earbuds.
+  private static let headsetInputs: Set<AVAudioSession.Port> = [.headsetMic, .bluetoothHFP]
+
   public func definition() -> ModuleDefinition {
     Name("VeraAudioRoute")
 
-    // Synchronous: reading the current route is cheap.
-    Function("getOutputRoute") { () -> [String: Any] in
-      let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-      let privatePorts: Set<AVAudioSession.Port> = [
-        .headphones,
-        .bluetoothA2DP,
-        .bluetoothHFP,
-        .bluetoothLE,
-        .usbAudio,
-      ]
-      let isPrivate = !outputs.isEmpty && outputs.allSatisfy { privatePorts.contains($0.portType) }
-      return [
-        "isPrivate": isPrivate,
-        "ports": outputs.map { $0.portType.rawValue },
-      ]
+    Function("isPrivateOutputConnected") { () -> Bool in
+      let session = AVAudioSession.sharedInstance()
+      let outputs = session.currentRoute.outputs
+      if !outputs.isEmpty {
+        return outputs.allSatisfy { Self.privateOutputs.contains($0.portType) }
+      }
+      return (session.availableInputs ?? []).contains { Self.headsetInputs.contains($0.portType) }
     }
   }
 }

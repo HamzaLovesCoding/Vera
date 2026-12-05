@@ -1,48 +1,47 @@
-"""Database engine and sessions (SQLAlchemy 2, psycopg 3)."""
-
 from __future__ import annotations
 
-from collections.abc import Iterator
-from functools import lru_cache
+from typing import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.config import get_settings
+from .config import settings
 
 
 class Base(DeclarativeBase):
     pass
 
 
-@lru_cache
-def get_engine() -> Engine:
-    # hide_parameters=True keeps bound values (emails, ciphertext...) out of error messages/logs.
-    return create_engine(
-        get_settings().database_url,
-        pool_pre_ping=True,
-        hide_parameters=True,
-    )
+def make_engine(url: str) -> Engine:
+    kwargs: dict = {"pool_pre_ping": True}
+    if url.startswith("sqlite"):
+        # SQLite is for tests and the quick-start path only; production is Postgres.
+        kwargs = {"connect_args": {"check_same_thread": False}}
+        if url in ("sqlite://", "sqlite:///:memory:"):
+            # In-memory DB (tests): every session must share the one connection or the
+            # tables vanish. Never use StaticPool for a file DB: concurrent requests
+            # would share one connection and corrupt it.
+            from sqlalchemy.pool import StaticPool
+
+            kwargs["poolclass"] = StaticPool
+    engine = create_engine(url, **kwargs)
+    if url.startswith("sqlite"):
+        # SQLite ignores ON DELETE CASCADE unless foreign keys are switched on.
+        @event.listens_for(engine, "connect")
+        def _fk_on(dbapi_conn, _record):  # type: ignore[no-untyped-def]
+            dbapi_conn.execute("PRAGMA foreign_keys=ON")
+
+    return engine
 
 
-@lru_cache
-def get_sessionmaker() -> sessionmaker[Session]:
-    return sessionmaker(bind=get_engine(), expire_on_commit=False, autoflush=False)
+engine = make_engine(settings.database_url)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
 def get_db() -> Iterator[Session]:
-    """FastAPI dependency: one session per request, always closed afterwards."""
-    db = get_sessionmaker()()
+    db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
-
-
-def reset_engine_cache() -> None:
-    """Used by tests after changing DATABASE_URL."""
-    if get_engine.cache_info().currsize:
-        get_engine().dispose()
-    get_engine.cache_clear()
-    get_sessionmaker.cache_clear()

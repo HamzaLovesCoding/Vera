@@ -1,0 +1,483 @@
+{
+  "analyze_audio.response": {
+    "properties": {
+      "speech_detected": {
+        "title": "Speech Detected",
+        "type": "boolean"
+      },
+      "transcript": {
+        "description": "Exact words heard. Empty string if no speech.",
+        "title": "Transcript",
+        "type": "string"
+      },
+      "source_label": {
+        "enum": [
+          "none",
+          "tv",
+          "phone_speaker",
+          "radio_music",
+          "person_nearby",
+          "next_room",
+          "user",
+          "unknown"
+        ],
+        "title": "Source Label",
+        "type": "string"
+      },
+      "own_voice": {
+        "title": "Own Voice",
+        "type": "boolean"
+      },
+      "confidence": {
+        "maximum": 1,
+        "minimum": 0,
+        "title": "Confidence",
+        "type": "number"
+      }
+    },
+    "required": [
+      "speech_detected",
+      "transcript",
+      "source_label",
+      "own_voice",
+      "confidence"
+    ],
+    "title": "AudioResult",
+    "type": "object"
+  },
+  "analyze_context.response": {
+    "properties": {
+      "neutral_reading": {
+        "description": "One or two calm, factual sentences.",
+        "title": "Neutral Reading",
+        "type": "string"
+      },
+      "directed_at_user": {
+        "enum": [
+          "yes",
+          "no",
+          "unclear"
+        ],
+        "title": "Directed At User",
+        "type": "string"
+      },
+      "threat": {
+        "enum": [
+          "none",
+          "unclear",
+          "possible"
+        ],
+        "title": "Threat",
+        "type": "string"
+      },
+      "confidence": {
+        "maximum": 1,
+        "minimum": 0,
+        "title": "Confidence",
+        "type": "number"
+      }
+    },
+    "required": [
+      "neutral_reading",
+      "directed_at_user",
+      "threat",
+      "confidence"
+    ],
+    "title": "ContextResult",
+    "type": "object"
+  },
+  "analyze_vision.response": {
+    "$defs": {
+      "DetectedObject": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "confidence": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Confidence",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "confidence"
+        ],
+        "title": "DetectedObject",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "description": {
+        "title": "Description",
+        "type": "string"
+      },
+      "objects": {
+        "items": {
+          "$ref": "#/$defs/DetectedObject"
+        },
+        "title": "Objects",
+        "type": "array"
+      },
+      "confidence": {
+        "maximum": 1,
+        "minimum": 0,
+        "title": "Confidence",
+        "type": "number"
+      },
+      "models_agree": {
+        "description": "Whether the vision models in the ensemble agree.",
+        "title": "Models Agree",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "description",
+      "objects",
+      "confidence",
+      "models_agree"
+    ],
+    "title": "VisionResult",
+    "type": "object"
+  },
+  "transcribe_reflection.response": {
+    "properties": {
+      "text": {
+        "title": "Text",
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "title": "ReflectionTranscript",
+    "type": "object"
+  },
+  "extract_journal.response": {
+    "properties": {
+      "type": {
+        "enum": [
+          "voice",
+          "vision",
+          "misreading",
+          "other"
+        ],
+        "title": "Type",
+        "type": "string"
+      },
+      "theme": {
+        "title": "Theme",
+        "type": "string"
+      },
+      "distress": {
+        "maximum": 5,
+        "minimum": 1,
+        "title": "Distress",
+        "type": "integer"
+      },
+      "triggers": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Triggers",
+        "type": "array"
+      },
+      "risk_flag": {
+        "title": "Risk Flag",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "type",
+      "theme",
+      "distress",
+      "triggers",
+      "risk_flag"
+    ],
+    "title": "JournalExtraction",
+    "type": "object"
+  },
+  "get_insights.request.data": {
+    "$defs": {
+      "InsightsCheckIn": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "distress_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distress Before"
+          },
+          "distress_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distress After"
+          },
+          "speech_detected": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Detected"
+          },
+          "source_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Label"
+          }
+        },
+        "required": [
+          "at",
+          "distress_before",
+          "distress_after",
+          "speech_detected",
+          "source_label"
+        ],
+        "title": "InsightsCheckIn",
+        "type": "object"
+      },
+      "InsightsEntry": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "theme": {
+            "title": "Theme",
+            "type": "string"
+          },
+          "distress": {
+            "title": "Distress",
+            "type": "integer"
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Triggers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "type",
+          "theme",
+          "distress",
+          "triggers"
+        ],
+        "title": "InsightsEntry",
+        "type": "object"
+      },
+      "InsightsHealthDay": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "sleep_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sleep Hours"
+          },
+          "resting_hr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Resting Hr"
+          },
+          "hrv_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Hrv Ms"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Steps"
+          }
+        },
+        "required": [
+          "day"
+        ],
+        "title": "InsightsHealthDay",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "window_days": {
+        "title": "Window Days",
+        "type": "integer"
+      },
+      "checkins": {
+        "items": {
+          "$ref": "#/$defs/InsightsCheckIn"
+        },
+        "title": "Checkins",
+        "type": "array"
+      },
+      "entries": {
+        "items": {
+          "$ref": "#/$defs/InsightsEntry"
+        },
+        "title": "Entries",
+        "type": "array"
+      },
+      "health": {
+        "items": {
+          "$ref": "#/$defs/InsightsHealthDay"
+        },
+        "title": "Health",
+        "type": "array"
+      }
+    },
+    "required": [
+      "window_days",
+      "checkins",
+      "entries",
+      "health"
+    ],
+    "title": "InsightsInput",
+    "type": "object"
+  },
+  "get_insights.response": {
+    "$defs": {
+      "BaselineFlag": {
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "detail"
+        ],
+        "title": "BaselineFlag",
+        "type": "object"
+      },
+      "TriggerCount": {
+        "properties": {
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trigger",
+          "count"
+        ],
+        "title": "TriggerCount",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "baseline_flags": {
+        "items": {
+          "$ref": "#/$defs/BaselineFlag"
+        },
+        "title": "Baseline Flags",
+        "type": "array"
+      },
+      "top_triggers": {
+        "items": {
+          "$ref": "#/$defs/TriggerCount"
+        },
+        "title": "Top Triggers",
+        "type": "array"
+      },
+      "distress_change": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Mean (after - before) distress across check-ins in the window. Negative means distress went down. null if no check-ins.",
+        "title": "Distress Change"
+      },
+      "generated_at": {
+        "format": "date-time",
+        "title": "Generated At",
+        "type": "string"
+      }
+    },
+    "required": [
+      "baseline_flags",
+      "top_triggers",
+      "distress_change",
+      "generated_at"
+    ],
+    "title": "Insights",
+    "type": "object"
+  }
+}

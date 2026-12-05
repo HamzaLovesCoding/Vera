@@ -1,228 +1,135 @@
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { S } from '../copy/strings';
+import { Icon, type IconName, Tappable } from '../ui/components';
+import { VeraMark } from '../ui/Logo';
+import { colors, font, outline, radius, space, type } from '../ui/theme';
+import { BadgeGesture, emitBadgeGesture, PressPatternDetector } from './events';
+
 /**
- * The on-screen badge: four labelled buttons, plus one realistic big button that uses the same
- * gesture timings as the real badge (GestureDetector). Long-pressing the title opens the hidden
- * demo scenario picker (only when EXPO_PUBLIC_DEMO_TOOLS is on).
+ * On-screen stand-in for the badge until the hardware exists. The round
+ * "badge" uses the same press-pattern timing as the firmware; the four
+ * tiles below trigger each gesture directly (handy for demos and for
+ * people who find multi-taps hard).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-
-import { AppText } from '../components/AppText';
-import { Button } from '../components/Button';
-import { Card } from '../components/Card';
-import { DEMO_TOOLS } from '../config';
-import { safeModelText } from '../language';
-import { useDevice } from '../state/device';
-import { useSession } from '../state/session';
-import { S } from '../strings';
-import { colors, MIN_TOUCH, radius, space } from '../theme';
-import { useBadge } from './BadgeProvider';
-import { GestureDetector, type DetectorSnapshot } from './gestureDetector';
-import { BUILT_IN_CHECKIN_SCENARIOS, BUILT_IN_REFLECTION_SCENARIOS, type ScenarioOption } from './scenarios';
-import { GESTURES, type Gesture } from './types';
-
-const LABEL: Record<Gesture, string> = {
-  single: S.simulator.single,
-  long: S.simulator.long,
-  double: S.simulator.double,
-  triple: S.simulator.triple,
-};
-
 export function BadgeSimulator() {
-  const { emit, feedback } = useBadge();
-  const { prefs } = useDevice();
-  const [snap, setSnap] = useState<DetectorSnapshot>({ pressed: false, pressStartedAt: null, tapCount: 0 });
-  const [detected, setDetected] = useState<Gesture | null>(null);
-  const [holdMs, setHoldMs] = useState(0);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const det = useRef<PressPatternDetector | null>(null);
+  const press = useRef(new Animated.Value(1)).current;
 
-  const detector = useMemo(
-    () =>
-      new GestureDetector(
-        (gesture) => {
-          setDetected(gesture);
-          emit(gesture, 'simulator');
-        },
-        undefined,
-        undefined,
-        setSnap,
-      ),
-    [emit],
-  );
-  useEffect(() => () => detector.reset(), [detector]);
-
-  // Show how long the big button has been held (so the 2-second long press is easy to learn).
   useEffect(() => {
-    if (!snap.pressed || snap.pressStartedAt === null) {
-      setHoldMs(0);
-      return;
-    }
-    const started = snap.pressStartedAt;
-    const timer = setInterval(() => setHoldMs(Date.now() - started), 100);
-    return () => clearInterval(timer);
-  }, [snap.pressed, snap.pressStartedAt]);
+    det.current = new PressPatternDetector((g) => emitBadgeGesture(g, 'simulator'), setHolding);
+    return () => det.current?.dispose();
+  }, []);
 
-  const status = snap.pressed
-    ? S.simulator.holding((holdMs / 1000).toFixed(1))
-    : snap.tapCount > 0
-      ? S.simulator.taps(snap.tapCount)
-      : detected
-        ? S.simulator.detected(S.simulator.gesture[detected])
-        : S.simulator.bigButtonHelp;
+  const springTo = (v: number) => Animated.timing(press, { toValue: v, duration: 120, useNativeDriver: true }).start();
 
-  const activeScenario = prefs.demoCheckinScenario ?? prefs.demoReflectionScenario;
+  const direct: { g: BadgeGesture; label: string; desc: string; icon: IconName; tone: string; fg: string }[] = [
+    { g: 'single', label: S.badge.single, desc: S.badge.singleDesc, icon: 'scan-outline', tone: colors.surface, fg: colors.text },
+    { g: 'long', label: S.badge.long, desc: S.badge.longDesc, icon: 'mic-outline', tone: colors.surface, fg: colors.text },
+    { g: 'double', label: S.badge.double, desc: S.badge.doubleDesc, icon: 'chatbubbles-outline', tone: colors.surface, fg: colors.text },
+    { g: 'triple', label: S.badge.triple, desc: S.badge.tripleDesc, icon: 'call-outline', tone: colors.crisisSoft, fg: colors.crisis },
+  ];
 
   return (
-    <Card tone="soft" testID="badge-simulator">
-      <Pressable
-        onLongPress={DEMO_TOOLS ? () => setPickerOpen(true) : undefined}
-        delayLongPress={800}
-        accessibilityRole="header"
-        accessibilityLabel={S.simulator.title}
-        accessibilityHint={DEMO_TOOLS ? S.simulator.titleA11yHint : undefined}
-        accessibilityActions={DEMO_TOOLS ? [{ name: 'longpress', label: S.simulator.scenarioTitle }] : undefined}
-        onAccessibilityAction={() => setPickerOpen(true)}
-      >
-        <AppText variant="heading">{S.simulator.title}</AppText>
-      </Pressable>
-      <AppText variant="muted">{S.simulator.body}</AppText>
-      {DEMO_TOOLS && activeScenario ? (
-        <AppText variant="small" color={colors.synthetic}>
-          {S.simulator.scenarioActive(activeScenario)}
-        </AppText>
-      ) : null}
-
-      <View style={styles.bigWrap}>
+    <View style={[styles.card, outline]}>
+      <View style={styles.stage}>
+        <View style={styles.ring} />
         <Pressable
-          testID="badge-big-button"
-          onPressIn={() => {
-            feedback('tick');
-            detector.pressIn();
-          }}
-          onPressOut={() => detector.pressOut()}
           accessibilityRole="button"
-          accessibilityLabel={S.simulator.bigButtonA11y}
-          style={[styles.bigButton, snap.pressed ? styles.bigPressed : null]}
+          accessibilityLabel={S.badge.simulatorTitle}
+          accessibilityHint={S.badge.simulatorHint}
+          onPressIn={() => {
+            springTo(0.94);
+            det.current?.pressIn();
+          }}
+          onPressOut={() => {
+            springTo(1);
+            det.current?.pressOut();
+          }}
         >
-          <AppText variant="heading" color={colors.onPrimary} center>
-            {S.simulator.bigButton}
-          </AppText>
+          {/* The badge face is the logo, as the physical badge will be. */}
+          <Animated.View style={[styles.badge, { transform: [{ scale: press }] }]}>
+            <VeraMark size={BADGE - 12} />
+            {holding ? (
+              <View style={styles.holdChip}>
+                <Icon name="mic" size={26} color={colors.onPrimary} />
+              </View>
+            ) : null}
+          </Animated.View>
         </Pressable>
-        <AppText variant="body" center accessibilityLiveRegion="polite" testID="badge-status">
-          {status}
-        </AppText>
       </View>
+      <Text style={[styles.hint, holding && styles.hintHolding]} accessibilityLiveRegion="polite">
+        {holding ? S.badge.holding : S.badge.simulatorHint}
+      </Text>
 
-      <AppText variant="label">{S.simulator.tapToShow}</AppText>
       <View style={styles.grid}>
-        {GESTURES.map((g) => (
-          <Button key={g} testID={`sim-${g}`} label={LABEL[g]} variant="secondary" onPress={() => emit(g, 'simulator')} style={styles.gridButton} />
+        {direct.map((d) => (
+          <Tappable
+            key={d.g}
+            accessibilityLabel={`${d.label}: ${d.desc}`}
+            onPress={() => emitBadgeGesture(d.g, 'simulator')}
+            containerStyle={styles.cellBox}
+            style={styles.cell}
+          >
+            <View style={[styles.cellIcon, { backgroundColor: d.tone }]}>
+              <Icon name={d.icon} size={20} color={d.fg} />
+            </View>
+            <Text style={styles.cellDesc}>{d.desc}</Text>
+            <Text style={styles.cellLabel}>{d.label}</Text>
+          </Tappable>
         ))}
       </View>
-
-      {DEMO_TOOLS ? <ScenarioPicker visible={pickerOpen} onClose={() => setPickerOpen(false)} /> : null}
-    </Card>
-  );
-}
-
-function ScenarioPicker({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const { api } = useSession();
-  const { prefs, setPrefs } = useDevice();
-  const [checkins, setCheckins] = useState<ScenarioOption[]>(BUILT_IN_CHECKIN_SCENARIOS.map((name) => ({ name, about: null })));
-  const [reflections, setReflections] = useState<ScenarioOption[]>(BUILT_IN_REFLECTION_SCENARIOS.map((name) => ({ name, about: null })));
-  const [builtIn, setBuiltIn] = useState(false);
-  const loaded = useRef(false);
-
-  useEffect(() => {
-    if (!visible || loaded.current) return;
-    loaded.current = true;
-    api
-      .mlScenarios()
-      .then((res) => {
-        const toOptions = (rec?: Record<string, string>) =>
-          Object.entries(rec ?? {}).map(([name, about]) => ({ name, about: safeModelText(about) }));
-        const global = toOptions(res.scenarios.global);
-        if (res.scenarios.checkin) setCheckins([...toOptions(res.scenarios.checkin), ...global]);
-        if (res.scenarios.reflection) setReflections([...toOptions(res.scenarios.reflection), ...global]);
-      })
-      .catch(() => setBuiltIn(true));
-  }, [visible, api]);
-
-  const section = (title: string, options: ScenarioOption[], value: string | null, onPick: (v: string | null) => void) => (
-    <View style={styles.section}>
-      <AppText variant="heading">{title}</AppText>
-      {[{ name: '', about: null }, ...options].map((opt) => {
-        const selected = (value ?? '') === opt.name;
-        const label = opt.name || S.simulator.scenarioRandom;
-        return (
-          <Pressable
-            key={opt.name || 'random'}
-            onPress={() => onPick(opt.name || null)}
-            accessibilityRole="radio"
-            accessibilityLabel={S.simulator.scenarioA11y(label)}
-            accessibilityState={{ selected, checked: selected }}
-            style={[styles.option, selected ? styles.optionSelected : null]}
-          >
-            <AppText variant="body" bold={selected} color={selected ? colors.onPrimary : colors.text}>
-              {label}
-            </AppText>
-            {opt.about ? (
-              <AppText variant="small" color={selected ? colors.onPrimary : colors.textMuted}>
-                {opt.about}
-              </AppText>
-            ) : null}
-          </Pressable>
-        );
-      })}
     </View>
   );
-
-  return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent={false}>
-      <View style={styles.modal}>
-        <ScrollView contentContainerStyle={styles.modalContent}>
-          <AppText variant="title">{S.simulator.scenarioTitle}</AppText>
-          <AppText variant="muted">{S.simulator.scenarioHelp}</AppText>
-          {builtIn ? <AppText variant="small">{S.simulator.scenarioBuiltIn}</AppText> : null}
-          {section(S.simulator.scenarioCheckins, checkins, prefs.demoCheckinScenario, (v) => setPrefs({ demoCheckinScenario: v }))}
-          {section(S.simulator.scenarioReflections, reflections, prefs.demoReflectionScenario, (v) =>
-            setPrefs({ demoReflectionScenario: v }),
-          )}
-        </ScrollView>
-        <View style={styles.modalFooter}>
-          <Button label={S.common.close} onPress={onClose} />
-        </View>
-      </View>
-    </Modal>
-  );
 }
 
+const BADGE = 148;
+
 const styles = StyleSheet.create({
-  bigWrap: { alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
-  bigButton: {
-    width: 148,
-    height: 148,
-    borderRadius: 74,
-    backgroundColor: colors.primary,
-    borderWidth: 6,
-    borderColor: colors.primarySoft,
+  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg - 4, gap: space.md, overflow: 'hidden' },
+  stage: { height: BADGE + 48, alignItems: 'center', justifyContent: 'center' },
+  ring: {
+    position: 'absolute',
+    width: BADGE + 32,
+    height: BADGE + 32,
+    borderRadius: (BADGE + 32) / 2,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceAlt,
+  },
+  badge: {
+    width: BADGE,
+    height: BADGE,
+    borderRadius: BADGE / 2,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bigPressed: { backgroundColor: colors.primaryPressed, transform: [{ scale: 0.97 }] },
-  grid: { gap: space.sm },
-  gridButton: { minHeight: MIN_TOUCH },
-  modal: { flex: 1, backgroundColor: colors.background, paddingTop: space.xl },
-  modalContent: { padding: space.lg, gap: space.md, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  modalFooter: { padding: space.lg, borderTopWidth: 1, borderTopColor: colors.border },
-  section: { gap: space.sm },
-  option: {
-    minHeight: MIN_TOUCH,
-    borderRadius: radius.md,
-    borderWidth: 2,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    padding: space.md,
-    gap: 2,
+  holdChip: {
+    position: 'absolute',
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: colors.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  optionSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  hint: { fontFamily: font.medium, fontSize: type.small, color: colors.muted, textAlign: 'center', lineHeight: type.small * 1.4 },
+  hintHolding: { fontFamily: font.bold, color: colors.text },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.sm + 4 },
+  cellBox: { width: '48%' },
+  cell: {
+    minHeight: 96,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    padding: space.md,
+    gap: space.xs,
+  },
+  cellIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginBottom: space.xs },
+  cellDesc: { fontFamily: font.bold, fontSize: type.body - 1, color: colors.text },
+  cellLabel: { fontFamily: font.medium, fontSize: type.small - 1, color: colors.muted },
 });

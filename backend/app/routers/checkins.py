@@ -1,134 +1,138 @@
-"""Check-ins (single press). /analyze handles raw audio + image IN MEMORY and stores nothing."""
-
 from __future__ import annotations
 
-import uuid
-from typing import Annotated
+import base64
+import binascii
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from sqlalchemy.orm import Session
 
 import ml_client
-from app.config import get_settings
-from app.deps import DB, Patient
-from app.media import AUDIO_MIME, IMAGE_MIME, audio_format, image_format, multipart_openapi, read_multipart_in_memory
-from app.mlcalls import call_ml_async, mark_ml_mode, pick_scenario
-from app.models import CheckIn, PatientSettings
-from app.schemas import AnalyzeOut, CheckInIn, CheckInOut, CheckInPatch
-from app.timeutil import apply_range, aware, get_zone
+from ..db import get_db
+from ..models import CheckIn, User, utcnow
+from ..schemas import AnalyzeIn, CheckInIn, CheckInOut, CheckInPatch, E2EBlob
+from ..security import require_patient
+from .e2e import check_key_version
 
-router = APIRouter(prefix="/checkins", tags=["check-ins"])
-
-MAX_LIST = 2000
+router = APIRouter(prefix="/checkins", tags=["checkins"])
 
 
-def check_key_version(version: int | None, settings: PatientSettings) -> None:
-    if version is None:
-        return
-    if settings.current_key_version == 0:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Set up your journal key first (POST /api/v1/keys/journal).")
-    if not 1 <= version <= settings.current_key_version:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            f"key_version must be between 1 and {settings.current_key_version}.")
-
-
-@router.post(
-    "/analyze",
-    response_model=AnalyzeOut,
-    summary="Analyze the last ~15 s of audio and one camera frame (nothing is stored)",
-    openapi_extra=multipart_openapi(
-        {"audio": "Up to ~15 s, WAV / M4A / WebM", "image": "Optional camera frame, JPEG / PNG"}, ["audio"]
-    ),
-)
-async def analyze(
-    request: Request,
-    response: Response,
-    patient: Patient,
-    mock_scenario: Annotated[str | None, Query(description="Demo only; see docs/ML_CONTRACT.md")] = None,
-    x_mock_scenario: Annotated[str | None, Header()] = None,
-) -> AnalyzeOut:
-    s = get_settings()
-    upload = await read_multipart_in_memory(request, {"audio": s.max_audio_bytes, "image": s.max_image_bytes})
+def _decode(b64: str, what: str) -> bytes:
     try:
-        audio = upload.files.get("audio")
-        if audio is None or len(audio.data) == 0:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Attach the audio clip as the 'audio' file field.")
-        afmt = audio_format(audio)
-        image = upload.files.get("image")
-        ifmt = image_format(image) if image is not None and len(image.data) > 0 else None
-        scenario = pick_scenario(upload.fields.get("mock_scenario"), mock_scenario, x_mock_scenario)
-
-        audio_result = await call_ml_async(ml_client.analyze_audio, audio.data, content_type=AUDIO_MIME[afmt],
-                                           filename=f"checkin.{afmt}", scenario=scenario)
-        context_result = None
-        # Context check only for real speech that wasn't the wearer's own voice.
-        if audio_result["speech_detected"] and not audio_result["own_voice"] and audio_result["transcript"]:
-            context_result = await call_ml_async(ml_client.analyze_context, audio_result["transcript"], scenario=scenario)
-        vision_result = None
-        if ifmt is not None:
-            vision_result = await call_ml_async(ml_client.analyze_vision, image.data, content_type=IMAGE_MIME[ifmt],
-                                                filename=f"frame.{'jpg' if ifmt == 'jpeg' else ifmt}", scenario=scenario)
-        mark_ml_mode(response)
-        return AnalyzeOut(audio=audio_result, context=context_result, vision=vision_result)
-    finally:
-        upload.wipe()  # raw media is gone once the response is built
+        return base64.b64decode(b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(422, f"{what} must be standard base64")
 
 
-@router.post("", response_model=CheckInOut, status_code=status.HTTP_201_CREATED)
-def create_checkin(body: CheckInIn, patient: Patient, db: DB) -> CheckInOut:
-    settings = patient.settings
-    data = body.model_dump()
-    if body.transcript_ciphertext is not None:
-        if not settings.save_context_transcripts:
-            raise HTTPException(status.HTTP_409_CONFLICT,
-                                "Saving check-in transcripts is turned off in settings, so the transcript wasn't saved.")
-        check_key_version(body.key_version, settings)
-    else:
-        data["key_version"] = None
-    data["started_at"] = aware(body.started_at)
-    checkin = CheckIn(patient_id=patient.id, **data)
-    db.add(checkin)
+@router.post("/analyze")
+def analyze(
+    body: AnalyzeIn,
+    user: User = Depends(require_patient),
+    x_mock_scenario: Optional[str] = Header(default=None),
+    x_mock_vision: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    """Run a check-in through the ML interface and return the results.
+
+    Audio and image arrive as base64 in the JSON body, so they only ever live in
+    this process's memory (multipart uploads can spill to a temp file on disk).
+    They are passed to ml_client and dropped when this function returns. Nothing
+    from this request is written to the database or the logs.
+    """
+    if not body.audio_b64 and not body.image_b64:
+        raise HTTPException(422, "Send audio_b64, image_b64 or both")
+    audio = _decode(body.audio_b64, "audio_b64") if body.audio_b64 else None
+    image = _decode(body.image_b64, "image_b64") if body.image_b64 else None
+    out: Dict[str, Any] = {"audio": None, "context": None, "vision": None, "unavailable": []}
+
+    if audio is not None:
+        try:
+            a = ml_client.analyze_audio(audio, body.audio_mime, scenario=x_mock_scenario)
+            out["audio"] = a.model_dump()
+            if a.speech_detected and a.transcript.strip():
+                try:
+                    out["context"] = ml_client.analyze_context(a.transcript, scenario=x_mock_scenario).model_dump()
+                except ml_client.MLUnavailable:
+                    out["unavailable"].append("context")
+        except ml_client.MLUnavailable:
+            out["unavailable"].append("audio")
+
+    if image is not None:
+        try:
+            out["vision"] = ml_client.analyze_vision(image, body.image_mime, scenario=x_mock_vision).model_dump()
+        except ml_client.MLUnavailable:
+            out["unavailable"].append("vision")
+
+    del audio, image
+    return out
+
+
+def _out(c: CheckIn) -> CheckInOut:
+    d = c.data or {}
+    transcript = (
+        E2EBlob(ciphertext=c.e2e_ciphertext, nonce=c.e2e_nonce, key_version=c.e2e_key_version)
+        if c.e2e_ciphertext and c.e2e_nonce and c.e2e_key_version
+        else None
+    )
+    return CheckInOut(
+        id=c.id,
+        created_at=c.created_at,
+        distress_before=d.get("distress_before"),
+        distress_after=d.get("distress_after"),
+        speech_detected=d.get("speech_detected"),
+        source_label=d.get("source_label"),
+        own_voice=d.get("own_voice"),
+        threat=d.get("threat"),
+        vision_confident=d.get("vision_confident"),
+        grounding_completed=bool(d.get("grounding_completed")),
+        transcript=transcript,
+        is_synthetic=c.is_synthetic,
+    )
+
+
+@router.post("", response_model=CheckInOut, status_code=201)
+def create(body: CheckInIn, user: User = Depends(require_patient), db: Session = Depends(get_db)) -> CheckInOut:
+    c = CheckIn(
+        patient_id=user.id,
+        created_at=body.occurred_at or utcnow(),
+        data=body.model_dump(exclude={"occurred_at", "transcript"}),
+    )
+    if body.transcript:
+        check_key_version(user, body.transcript.key_version)
+        c.e2e_ciphertext = body.transcript.ciphertext
+        c.e2e_nonce = body.transcript.nonce
+        c.e2e_key_version = body.transcript.key_version
+    db.add(c)
     db.commit()
-    db.refresh(checkin)
-    return CheckInOut.model_validate(checkin)
+    return _out(c)
 
 
-@router.get("", response_model=list[CheckInOut], summary="Your check-ins, newest first")
-def list_checkins(
-    patient: Patient,
-    db: DB,
-    from_: Annotated[str | None, Query(alias="from", description="Date (2026-11-01) or ISO date-time")] = None,
-    to: Annotated[str | None, Query(description="Date (whole day included) or ISO date-time")] = None,
-    tz: Annotated[str | None, Query(description="Time zone for plain dates (default DEFAULT_TIMEZONE)")] = None,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIST)] = 1000,
-) -> list[CheckInOut]:
-    stmt = select(CheckIn).where(CheckIn.patient_id == patient.id)
-    stmt = apply_range(stmt, CheckIn.started_at, from_, to, get_zone(tz))
-    rows = db.scalars(stmt.order_by(CheckIn.started_at.desc()).limit(limit)).all()
-    return [CheckInOut.model_validate(r) for r in rows]
+@router.get("", response_model=List[CheckInOut])
+def list_checkins(user: User = Depends(require_patient), db: Session = Depends(get_db)) -> List[CheckInOut]:
+    rows = db.query(CheckIn).filter_by(patient_id=user.id).order_by(CheckIn.created_at.desc()).limit(500).all()
+    return [_out(c) for c in rows]
 
 
-def _own_checkin(db, patient, checkin_id: uuid.UUID) -> CheckIn:
-    checkin = db.scalar(select(CheckIn).where(CheckIn.id == checkin_id, CheckIn.patient_id == patient.id))
-    if checkin is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Check-in not found.")
-    return checkin
+def _own(db: Session, user: User, checkin_id: str) -> CheckIn:
+    c = db.get(CheckIn, checkin_id)
+    if c is None or c.patient_id != user.id:
+        raise HTTPException(404, "Check-in not found")
+    return c
 
 
 @router.patch("/{checkin_id}", response_model=CheckInOut)
-def patch_checkin(checkin_id: uuid.UUID, body: CheckInPatch, patient: Patient, db: DB) -> CheckInOut:
-    checkin = _own_checkin(db, patient, checkin_id)
-    for name, value in body.model_dump(exclude_unset=True).items():
-        if name == "grounding_completed" and value is None:
-            continue
-        setattr(checkin, name, value)
+def patch(
+    checkin_id: str, body: CheckInPatch, user: User = Depends(require_patient), db: Session = Depends(get_db)
+) -> CheckInOut:
+    c = _own(db, user, checkin_id)
+    data = dict(c.data)
+    data.update(body.model_dump(exclude_none=True))
+    c.data = data
     db.commit()
-    db.refresh(checkin)
-    return CheckInOut.model_validate(checkin)
+    return _out(c)
 
 
-@router.delete("/{checkin_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete one check-in (extension)")
-def delete_checkin(checkin_id: uuid.UUID, patient: Patient, db: DB) -> Response:
-    db.delete(_own_checkin(db, patient, checkin_id))
+@router.delete("/{checkin_id}", status_code=204)
+def delete(checkin_id: str, user: User = Depends(require_patient), db: Session = Depends(get_db)) -> Response:
+    db.delete(_own(db, user, checkin_id))
     db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return Response(status_code=204)

@@ -1,26 +1,19 @@
-/**
- * Local Expo module (autolinked from mobile/modules). Reports whether audio would play through
- * private outputs (wired headphones, Bluetooth earbuds/headsets, USB headsets) or not.
- * Returns null on web, in tests, or before the native app has been rebuilt with this module.
- */
 import { requireOptionalNativeModule } from 'expo';
 
-export type OutputRoute = {
-  /** true when EVERY current output is a private one (earbuds/headphones). */
-  isPrivate: boolean;
-  /** Platform port names, for debugging. */
-  ports: string[];
-};
+type Native = { isPrivateOutputConnected(): boolean };
 
-type NativeModuleShape = { getOutputRoute(): OutputRoute };
+// Optional so a JS-only reload on an older dev build doesn't crash: without
+// the native side we can't confirm earbuds, so we report "not private".
+const native = requireOptionalNativeModule<Native>('VeraAudioRoute');
 
-const native = requireOptionalNativeModule<NativeModuleShape>('VeraAudioRoute');
-
-export function getOutputRoute(): OutputRoute | null {
-  if (!native) return null;
+/**
+ * True only when sound would go to earbuds or headphones (wired, Bluetooth,
+ * USB). False for the phone speaker, car audio, AirPlay, or if unsure.
+ */
+export function isPrivateOutputConnected(): boolean {
   try {
-    return native.getOutputRoute();
+    return native?.isPrivateOutputConnected() ?? false;
   } catch {
-    return null;
+    return false;
   }
 }

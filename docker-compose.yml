@@ -1,30 +1,15 @@
-# Local PostgreSQL 16 for Vera development.
-#   docker compose up -d        # start
-#   docker compose down         # stop (data is kept in the "vera-pgdata" volume)
-#   docker compose down -v      # stop AND delete all local data
-#
-# Creates two databases: "vera" (the app) and "vera_test" (pytest).
-# Matches backend/.env.example: postgresql://postgres@localhost:5432/vera
-# Local-only convenience: passwordless "trust" auth, bound to 127.0.0.1. Never use this setup
-# on a server or with real data.
+# Local Postgres for development. Start with:  docker compose up -d
+# Dev-only credentials; never reuse these anywhere real.
 services:
-  postgres:
+  db:
     image: postgres:16
-    container_name: vera-postgres
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_USER: vera
+      POSTGRES_PASSWORD: vera
       POSTGRES_DB: vera
     ports:
-      - "127.0.0.1:5432:5432"
+      - "5432:5432"
     volumes:
-      - vera-pgdata:/var/lib/postgresql/data
-      - ./backend/scripts/docker-init:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d vera"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
+      - vera-pg:/var/lib/postgresql/data
 volumes:
-  vera-pgdata:
+  vera-pg:

@@ -1,0 +1,76 @@
+{
+  "expo": {
+    "name": "Vera",
+    "slug": "vera",
+    "scheme": "vera",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.example.vera",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "package": "com.example.vera",
+      "adaptiveIcon": {
+        "backgroundColor": "#1B2435",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.CALL_PHONE"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-dev-client",
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Vera listens only when you ask it to: it keeps the last 15 seconds in memory so a check-in can tell you what the mic picked up. Audio is never saved."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Vera takes one photo during a check-in to describe what is around you. The photo is deleted straight after.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Vera adds your location to the text your trusted contacts get when you double-tap your badge. It goes from your phone straight to them."
+        }
+      ],
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": false,
+          "bluetoothAlwaysPermission": "Vera connects to your Vera badge over Bluetooth so the badge button works."
+        }
+      ],
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "With your permission, Vera reads sleep, resting heart rate, heart rate variability and steps to look for patterns. You can stop sharing at any time.",
+          "NSHealthUpdateUsageDescription": false,
+          "background": false
+        }
+      ],
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

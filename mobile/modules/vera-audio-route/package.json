@@ -1,7 +1,7 @@
 {
   "name": "vera-audio-route",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Tiny local Expo module: is the current audio output private (earbuds/headphones)?",
+  "description": "Tells Vera whether audio would play privately (earbuds/headphones) rather than out loud.",
   "main": "index.ts"
 }

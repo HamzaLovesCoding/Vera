@@ -1,0 +1,23 @@
+diff --git a/node_modules/expo-dev-launcher/ios/SwiftUI/Navigation/DevLauncherToolbar.swift b/node_modules/expo-dev-launcher/ios/SwiftUI/Navigation/DevLauncherToolbar.swift
+index 23e857f..c7cb38f 100644
+--- a/node_modules/expo-dev-launcher/ios/SwiftUI/Navigation/DevLauncherToolbar.swift
++++ b/node_modules/expo-dev-launcher/ios/SwiftUI/Navigation/DevLauncherToolbar.swift
+@@ -16,15 +16,10 @@ extension View {
+ extension ToolbarContent {
+   @ToolbarContentBuilder
+   func verticalBarPreferred() -> some ToolbarContent {
+-#if os(iOS) && compiler(>=6.4)
+-    if #available(iOS 27.1, *) {
+-      axisBehavior(.verticalPreferred)
+-    } else {
+-      self
+-    }
+-#else
++    // Vera patch: axisBehavior only exists in the iOS 27.1 SDK, but upstream gates it on
++    // compiler(>=6.4), which Xcode 27.0 also satisfies, so the build fails there.
++    // Cosmetic (dev menu toolbar only). Drop this patch once on Xcode 27.1+.
+     self
+-#endif
+   }
+ 
+   @ToolbarContentBuilder

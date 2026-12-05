@@ -1,1 +1,0 @@
-"""Vera backend (FastAPI)."""

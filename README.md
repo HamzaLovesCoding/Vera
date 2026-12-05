@@ -1,101 +1,199 @@
 # Vera
 
-Vera is a wearable badge plus a phone app. One press of the badge tells the wearer, calmly, what
-the badge's microphone and camera picked up, then walks them through a short grounding exercise.
-Check-ins and voice reflections build a private journal that the wearer can choose to share with
-their clinician.
+A wearable badge + phone app for people with schizophrenia-spectrum conditions who hear voices that sound external or sometimes misread what others say as threatening. One press tells them calmly what the badge's sensors actually picked up, and helps them feel grounded. Check-ins and reflections build a private journal they can choose to share with their clinician.
 
-> **Prototype.** Vera is designed around HIPAA principles but is **NOT HIPAA-compliant**. Use only
-> the synthetic demo data that the seed script creates. The AI/ML models are mocked (see
-> `docs/ML_CONTRACT.md`). Texting and calling are in dry-run / safe mode by default, so nothing
-> can text or call anyone while you develop.
+> Student prototype for the Presidential AI Challenge. **Not a medical device.** Designed around HIPAA principles, **not HIPAA-compliant.** All demo data is synthetic.
 
-## What's in this repo
-
-| Folder | What it is |
-|---|---|
-| `backend/` | Python FastAPI + PostgreSQL API. `ml_client.py` is the one place all ML calls go through. |
-| `mobile/` | Patient app: React Native with Expo (a development build, not Expo Go). Has the on-screen badge simulator. Also runs in a web browser for quick demos. |
-| `dashboard/` | Clinician web dashboard: Next.js + TypeScript. |
-| `docs/` | How everything works. Start with `ARCHITECTURE.md`. |
-
-Key docs:
-- `docs/DEMO.md`: a 4-minute demo walkthrough.
-- `docs/ML_CONTRACT.md`: exact JSON the ML service must accept and return. Flip `USE_MOCK_ML=false` and set `ML_BASE_URL` to use the real models.
-- `docs/BLE_SPEC.md` and `docs/hardware/`: the Bluetooth interface the real badge must match (ESP32 / Raspberry Pi references, untested on hardware).
-- `docs/PRIVACY.md`: what is end-to-end encrypted, what is encrypted at rest, what is never stored, and the honest tradeoffs.
-- `docs/SAFETY.md`: how the double tap (text trusted contact) and triple tap (988) work on iOS and Android, and the dry-run switches.
-- `docs/DECISIONS.md`: every significant choice and why.
-- `docs/API.md`: the API reference (the live version is at http://localhost:8000/docs).
-
-## Quick start (about 20 minutes the first time)
-
-You need: Python 3.12+, Node.js 20+ (22 recommended), and PostgreSQL 16 (easiest with Docker Desktop).
-
-**1. Database** (from this folder):
-```bash
-docker compose up -d
+```
+vera/
+├── backend/      FastAPI + Postgres API, ML interface (mocked), tests
+├── mobile/       Patient app: React Native (Expo dev build), badge simulator
+├── dashboard/    Clinician dashboard: Next.js + TypeScript + Tailwind
+└── docs/         Privacy, decisions, ML contract, badge BLE spec, demo script
 ```
 
-**2. Backend** (new terminal):
+| Doc | What's in it |
+|---|---|
+| [docs/PRIVACY.md](docs/PRIVACY.md) | What's encrypted, how, and where protection stops. Read before describing Vera's privacy. |
+| [docs/ML_CONTRACT.md](docs/ML_CONTRACT.md) | Exact request/response JSON for the six ML endpoints (for the ML teammate) |
+| [docs/BADGE_BLE_SPEC.md](docs/BADGE_BLE_SPEC.md) | Bluetooth GATT service for the badge (for the hardware teammate) |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Every significant design choice and its tradeoff |
+| [docs/LANGUAGE.md](docs/LANGUAGE.md) | The "report, don't judge" language rule and how it's enforced |
+| [docs/DEMO.md](docs/DEMO.md) | 4-minute demo walkthrough |
+
+---
+
+## Setup
+
+You need:
+- **Python 3.9+** (`python3 --version`)
+- **Node.js 20+** (`node --version`)
+- For the iPhone app: a **Mac with Xcode** and **CocoaPods** (`brew install cocoapods`)
+- Optional: **Docker**, for a local Postgres
+
+Work through the steps in order. Each one has its own terminal window.
+
+### 1. Backend
+
 ```bash
 cd backend
-python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-python scripts/generate_secrets.py # makes backend/.env with fresh secrets
-alembic upgrade head               # creates the tables
-python -m seed                     # loads the synthetic demo accounts
-uvicorn app.main:app --reload --port 8000
 ```
-Open http://localhost:8000/docs to see every API route.
 
-**3. Clinician dashboard** (new terminal):
+```bash
+python3 -m venv .venv
+```
+
+```bash
+source .venv/bin/activate
+```
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+```bash
+cp .env.example .env
+```
+
+Now open `backend/.env` and fill in two secrets. Generate them with:
+
+```bash
+python -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48))"
+```
+
+```bash
+python -c "import os,base64; print('DATA_ENCRYPTION_KEY=' + base64.b64encode(os.urandom(32)).decode())"
+```
+
+Paste each output line into `.env`, replacing the `replace-me` lines.
+
+**Database: pick one.**
+- *Fast path (no install):* in `.env`, set `DATABASE_URL=sqlite:///./vera-dev.db`. Good enough for development and demos.
+- *Postgres (what production uses):* from the repo root run `docker compose up -d`, and keep the default `DATABASE_URL`.
+
+Load the synthetic demo data, then start the server:
+
+```bash
+python -m scripts.seed_demo
+```
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Check it at <http://localhost:8000/docs> (interactive API docs).
+
+Run the tests (no database needed; they use in-memory SQLite):
+
+```bash
+pytest
+```
+
+### 2. Clinician dashboard
+
 ```bash
 cd dashboard
+```
+
+```bash
 npm install
+```
+
+```bash
 cp .env.example .env.local
+```
+
+```bash
 npm run dev
 ```
-Open http://localhost:3000.
 
-**4. Patient app, web preview** (new terminal):
+Open <http://localhost:3000> and sign in as `clinician@demo.vera.test` / `vera-demo-clinician`.
+
+### 3. Patient app (iOS)
+
+This is an **Expo dev build**, not Expo Go: Vera uses HealthKit, Bluetooth and libsodium, which Expo Go doesn't include. The first build takes 10–20 minutes.
+
 ```bash
 cd mobile
-npm install
-npx expo start --web
 ```
-Open http://localhost:8081. To run on a real phone (needed for Bluetooth, HealthKit, camera and
-microphone), see `mobile/README.md`: `npx expo prebuild` then `npx expo run:ios` on a Mac with
-Xcode, or `npx expo run:android`.
-
-Each folder's own README has more detail and troubleshooting.
-
-## Demo accounts (all synthetic, password `vera-demo-2026`)
-
-| Email | Role | What it shows |
-|---|---|---|
-| `maya.demo@vera.example` | patient | More episodes after short sleep; one safety-flagged entry; Dr. Chen's request is waiting for approval |
-| `jordan.demo@vera.example` | patient | Crowded places is the top trigger; the seed prints a fresh invite code from Jordan |
-| `sam.demo@vera.example` | patient | Analysis turned off |
-| `alex.demo@vera.example` | patient | Revoked Dr. Chen; journal key rotated to version 2 |
-| `rivera.demo@vera.example` | clinician | Sees Maya, Jordan and Alex |
-| `chen.demo@vera.example` | clinician | Sees Sam; lost access to Alex; request to Maya pending |
-
-`python -m seed --reset` (in `backend/`) puts the demo back to its starting state.
-
-## Tests
 
 ```bash
-cd backend && python -m pytest     # API, encryption, access-revoke, delete-all, safety dry-run, ML client
-cd mobile && npm test               # language rule, gestures, BLE parser, crypto, cancel window, safe mode
-cd dashboard && npm test            # language rule, crypto, 403 wipes keys
+npm install
 ```
-With the backend running: `cd dashboard && npm run smoke` and `cd mobile && npm run test:integration`.
 
-## Language rule
+(`npm install` also applies two small patches in `mobile/patches/`; see DECISIONS D16 and D23.)
 
-Vera reports what its sensors detected ("The mic didn't pick up speech nearby"). It never judges
-the experience and never says it "isn't real". All patient-facing text is in
-`mobile/src/strings.ts` and all clinician-facing text is in `dashboard/lib/strings.ts`, and a test
-in each app fails if a banned phrase appears.
+```bash
+cp .env.example .env
+```
+
+- **iOS Simulator:** leave `EXPO_PUBLIC_API_URL=http://localhost:8000`.
+- **Real iPhone:** set it to your Mac's Wi-Fi IP, e.g. `http://192.168.1.20:8000` (find it with `ipconfig getifaddr en0`). Phone and Mac must be on the same Wi-Fi.
+
+Build and launch (CocoaPods needs the UTF-8 setting or it crashes):
+
+```bash
+LANG=en_US.UTF-8 npx expo run:ios
+```
+
+After the first build, you only need the JS server:
+
+```bash
+npm start
+```
+
+Sign in as `alex@demo.vera.test` / `vera-demo-patient` (or `jordan`, `sam`, `casey`).
+
+Before committing app changes, run:
+
+```bash
+npm run typecheck && npm run check:copy
+```
+
+### Demo accounts (synthetic)
+
+| Who | Email | Password | Notes |
+|---|---|---|---|
+| Clinician | `clinician@demo.vera.test` | `vera-demo-clinician` | Has access to Alex, Jordan, Sam |
+| Alex | `alex@demo.vera.test` | `vera-demo-patient` | More episodes after short sleep |
+| Jordan | `jordan@demo.vera.test` | `vera-demo-patient` | Misreading at work; busier last week |
+| Sam | `sam@demo.vera.test` | `vera-demo-patient` | Evening voices, improving |
+| Casey | `casey@demo.vera.test` | `vera-demo-patient` | Analysis/health off; not connected (use for the live invite demo) |
+
+---
+
+## Plugging in the real ML models
+
+Everything ML goes through `backend/ml_client.py`. When the models are ready:
+
+```
+USE_MOCK_ML=false
+ML_BASE_URL=http://localhost:9000
+```
+
+Build the service to [docs/ML_CONTRACT.md](docs/ML_CONTRACT.md). JSON Schemas are in `docs/ml_contract.schema.json`.
+
+## Optional services
+
+- **Twilio** (optional): by default a double tap texts your 1–3 trusted contacts from the phone's own Messages app. If you fill the three `TWILIO_*` values in `backend/.env` and turn on Settings → Trusted contacts → "Send without opening Messages", the server sends it instead, with no Send tap.
+
+**Updating from an earlier version?** The database schema changed (D25) and there are no migrations yet. Delete `backend/vera-dev.db` (or run `docker compose down -v`) and re-run the seed.
+- **Real badge:** see [docs/BADGE_BLE_SPEC.md](docs/BADGE_BLE_SPEC.md). In the app: Settings → Badge → Look for my badge.
+
+## What has and hasn't been tested
+
+Tested:
+- Backend: 72 automated tests (API, at-rest and end-to-end encryption, the access/revoke/key-rotation flow, delete-all, 1–3 trusted contacts and alerts, quick-log ↔ check-in link, theme shifts, ML client, language rule).
+- The iOS app builds (Xcode 27.0, iOS 27 simulator) and runs: sign-in, journal decryption, check-in, grounding, quick log with mic capture, and saving an encrypted entry.
+- Cross-platform encryption: the dashboard decrypts entries made on the phone, and the phone and dashboard both decrypt entries made by the Python seed script.
+- The dashboard builds and renders every chart, flags and decrypted reflections against seeded data.
+
+**Not yet tested:**
+- Android: never built. The libsodium patch is iOS-only; the Android module may need the same fix.
+- HealthKit on a real device. The simulator has no health data.
+- Bluetooth with real hardware (none exists yet).
+- Twilio with a real account (only tested with the HTTP call mocked).
+- The 988 call. It can't be placed from a simulator.
+- Sending the double-tap text. The simulator has no Messages app, so only the countdown, cancel and "can't send texts" paths were checked.
+- Read-aloud with real earbuds (the simulator has none; it correctly stays silent).
+- Backend against Postgres. The tests use SQLite; run the app on Postgres before the demo.
