@@ -14,6 +14,7 @@ vera/
 
 | Doc | What's in it |
 |---|---|
+| [docs/INTEGRATION.md](docs/INTEGRATION.md) | **Start here for ML or hardware work.** What the software side does, how data flows, what's open to redesign |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | What's encrypted, how, and where protection stops. Read before describing Vera's privacy. |
 | [docs/ML_CONTRACT.md](docs/ML_CONTRACT.md) | Exact request/response JSON for the six ML endpoints (for the ML teammate) |
 | [docs/BADGE_BLE_SPEC.md](docs/BADGE_BLE_SPEC.md) | Bluetooth GATT service for the badge (for the hardware teammate) |
