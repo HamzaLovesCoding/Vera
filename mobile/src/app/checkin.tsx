@@ -157,7 +157,6 @@ export default function CheckIn() {
   if (phase === 'before') {
     return (
       <Screen>
-        <AudioStatusLine state={audio} />
         <Mark />
         <Title center>{S.distress.before}</Title>
         <DistressScale
@@ -168,6 +167,8 @@ export default function CheckIn() {
           }}
         />
         <Button variant="quiet" label={S.skip} onPress={() => setPhase('photo')} />
+        {/* Below the scale so the rows don't move under the user's finger when the status clears. */}
+        <AudioStatusLine state={audio} />
       </Screen>
     );
   }
