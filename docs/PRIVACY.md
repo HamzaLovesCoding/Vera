@@ -10,6 +10,9 @@ Vera handles some of the most sensitive data a person has. This document says ex
 |---|---|---|---|
 | Check-in audio (15 s) | Phone memory → server memory → ML service | TLS in transit. **Never written to disk** on the phone or server. Discarded after analysis. | The ML service, briefly |
 | Check-in photo | Phone → server memory → ML service | TLS. Camera's temp file deleted right after reading. Never stored. | The ML service, briefly |
+| Badge sound and photo (if a badge is connected; the photo only if turned on) | Badge RAM → phone memory (local Wi-Fi) → server memory → ML service | Badge-to-phone is plain HTTP on the local network with a per-badge token handed over bonded Bluetooth. Never written to disk on the badge, phone or server | The ML service, briefly |
+| Voiceprint (only after "Teach Vera my voice") | Stored on server, sent with each check-in's audio | AES-256-GCM at rest. 192 numbers derived from the voice; the recording itself is never kept. **Biometric-derived data**: "Forget my voice" deletes it | The server; the ML service per request |
+| Coping coach model and "Did that help?" answers | Stored on server, sent to the ML service per suggestion | AES-256-GCM at rest. Numbers only, no text | The server; the ML service per request; clinicians see per-idea totals; the insights service only if analysis is on |
 | Quick log recording | Phone memory → server memory → ML service | TLS. Never stored. | The ML service, briefly |
 | Reflection text, saved check-in words | Stored on server | **End-to-end encrypted** (libsodium) on the phone before upload | The patient + clinicians they approved. **Not the server.** |
 | Ratings, categories, triggers, timestamps | Stored on server | TLS + **AES-256-GCM at rest** | The server; clinicians the patient approved; the insights service only if analysis is on |
@@ -58,7 +61,12 @@ What would fix it: on-device transcription and extraction (e.g. Whisper and a sm
 ## Pattern analysis (the insights service)
 
 - **Off by default.** The patient turns it on in Settings → Pattern analysis.
-- When it's on, the backend sends the insights service only structured data: timestamps, ratings, categories, triggers, and health metrics if health sharing is also on. **Never text, never names, never contact details.** The ML service has no database access; it only gets what's in the request.
+- When it's on, the backend sends the insights service only structured data: timestamps, ratings, categories, triggers, which coping idea was suggested and how it was rated (with the hour and whether someone was nearby), and health metrics if health sharing is also on. **Never text, never names, never contact details.** The ML service has no database access; it only gets what's in the request.
+
+## The coping coach and the voiceprint
+
+- The ML service keeps no per-patient state. The coach's model and the voiceprint are stored by Vera, encrypted at rest, and sent with the calls that need them ([DECISIONS.md](DECISIONS.md) D30, D31). The ML contract requires the service not to keep them; Vera can't technically enforce that.
+- The coach only suggests ideas the patient's clinician has approved. Each change is in the patient's audit log.
 - Turning it off stops future analysis and deletes cached results.
 
 ## Apple Health
@@ -71,6 +79,7 @@ What would fix it: on-device transcription and extraction (e.g. Whisper and a sm
 - Check-in audio is held in an in-memory ring buffer on the phone (only while "Keep the last 15 seconds ready" is on and the app is open; iOS shows its orange mic dot) or captured for 15 seconds after the press. It's never written to a file.
 - The server receives audio and images as base64 inside a JSON body rather than a file upload. That's deliberate: multipart uploads can spill to a temporary file on disk, and JSON bodies stay in memory. Nothing is written to the database or logs.
 - iOS's camera API writes the photo to a temp file first; Vera deletes it as soon as it's read.
+- The badge keeps its last 15 s of sound in a RAM ring buffer and takes a photo only when asked. The phone fetches both over the local Wi-Fi at the press and passes them straight to the server; neither is written to the badge's SD card or the phone.
 - The ML service is required by the contract not to store or log media ([ML_CONTRACT.md](ML_CONTRACT.md)). That's a promise in the contract, not something Vera can technically enforce.
 
 ## Access control and audit
@@ -95,7 +104,7 @@ Not done yet (needed before real use): rate limiting on login, refresh tokens, 2
 
 ## "Delete all my data"
 
-Settings → Delete all my data asks twice, then calls `DELETE /me`, which deletes the user row. Every patient-owned table has `ON DELETE CASCADE`, so check-ins, journal entries, health data, key envelopes, trusted contact, invites, access grants, audit log and cached insights are removed in the same transaction. The phone then wipes its token, keys and preferences from the Keychain. `test_delete_all.py` checks that no row in any table mentions the user afterwards.
+Settings → Delete all my data asks twice, then calls `DELETE /me`, which deletes the user row. Every patient-owned table has `ON DELETE CASCADE`, so check-ins, journal entries, health data, key envelopes, trusted contact, invites, access grants, audit log, cached insights, the voiceprint and the coping coach's model are removed in the same transaction. The phone then wipes its token, keys and preferences from the Keychain. `test_delete_all.py` checks that no row in any table mentions the user afterwards.
 
 Not covered: database backups taken before deletion (a real deployment needs a backup-retention policy), and copies the clinician already read.
 

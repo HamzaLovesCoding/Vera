@@ -263,6 +263,66 @@
         "title": "InsightsCheckIn",
         "type": "object"
       },
+      "InsightsCoping": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "enum": [
+                  "helped",
+                  "a_little",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rating"
+          },
+          "hour": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Hour"
+          },
+          "people_nearby": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "People Nearby"
+          }
+        },
+        "required": [
+          "at",
+          "strategy"
+        ],
+        "title": "InsightsCoping",
+        "type": "object"
+      },
       "InsightsEntry": {
         "properties": {
           "at": {
@@ -388,6 +448,13 @@
         },
         "title": "Health",
         "type": "array"
+      },
+      "coping": {
+        "items": {
+          "$ref": "#/$defs/InsightsCoping"
+        },
+        "title": "Coping",
+        "type": "array"
       }
     },
     "required": [
@@ -417,6 +484,42 @@
           "detail"
         ],
         "title": "BaselineFlag",
+        "type": "object"
+      },
+      "CopingStat": {
+        "properties": {
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "suggested": {
+            "title": "Suggested",
+            "type": "integer"
+          },
+          "rated": {
+            "title": "Rated",
+            "type": "integer"
+          },
+          "help_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mean rating, helped=1, a little=0.5, no=0. null if never rated.",
+            "title": "Help Rate"
+          }
+        },
+        "required": [
+          "strategy",
+          "suggested",
+          "rated",
+          "help_rate"
+        ],
+        "title": "CopingStat",
         "type": "object"
       },
       "TriggerCount": {
@@ -465,6 +568,14 @@
         "description": "Mean (after - before) distress across check-ins in the window. Negative means distress went down. null if no check-ins.",
         "title": "Distress Change"
       },
+      "coping": {
+        "description": "How each suggested strategy was rated.",
+        "items": {
+          "$ref": "#/$defs/CopingStat"
+        },
+        "title": "Coping",
+        "type": "array"
+      },
       "generated_at": {
         "format": "date-time",
         "title": "Generated At",
@@ -478,6 +589,227 @@
       "generated_at"
     ],
     "title": "Insights",
+    "type": "object"
+  },
+  "suggest_coping.request.context": {
+    "properties": {
+      "hour": {
+        "description": "Local hour of the check-in.",
+        "maximum": 23,
+        "minimum": 0,
+        "title": "Hour",
+        "type": "integer"
+      },
+      "at_home": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "At Home"
+      },
+      "sleep_hours": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Sleep Hours"
+      },
+      "people_nearby": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "People Nearby"
+      },
+      "others_talking": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Others Talking"
+      },
+      "noisy": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Noisy"
+      },
+      "earbuds": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Earbuds"
+      },
+      "check_shown": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Check Shown"
+      }
+    },
+    "required": [
+      "hour"
+    ],
+    "title": "CopingContext",
+    "type": "object"
+  },
+  "suggest_coping.response": {
+    "$defs": {
+      "BreathingPlan": {
+        "properties": {
+          "inhale_ms": {
+            "title": "Inhale Ms",
+            "type": "integer"
+          },
+          "exhale_ms": {
+            "title": "Exhale Ms",
+            "type": "integer"
+          },
+          "cycles": {
+            "title": "Cycles",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "inhale_ms",
+          "exhale_ms",
+          "cycles"
+        ],
+        "title": "BreathingPlan",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "strategy": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "A strategy id, or null if none is approved and usable right now.",
+        "title": "Strategy"
+      },
+      "propensity": {
+        "anyOf": [
+          {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Propensity"
+      },
+      "x": {
+        "description": "The context features the choice was made on; sent back with the rating.",
+        "items": {
+          "type": "number"
+        },
+        "title": "X",
+        "type": "array"
+      },
+      "model": {
+        "additionalProperties": true,
+        "description": "The patient's model. Vera saves it; the ML service keeps nothing.",
+        "title": "Model",
+        "type": "object"
+      },
+      "breathing": {
+        "$ref": "#/$defs/BreathingPlan"
+      }
+    },
+    "required": [
+      "strategy",
+      "propensity",
+      "x",
+      "model",
+      "breathing"
+    ],
+    "title": "CopingSuggestion",
+    "type": "object"
+  },
+  "rate_coping.response": {
+    "properties": {
+      "model": {
+        "additionalProperties": true,
+        "title": "Model",
+        "type": "object"
+      }
+    },
+    "required": [
+      "model"
+    ],
+    "title": "CopingModel",
+    "type": "object"
+  },
+  "enroll_voice.response": {
+    "properties": {
+      "voiceprint": {
+        "description": "Numbers describing how the patient's voice sounds. Never audio.",
+        "items": {
+          "type": "number"
+        },
+        "title": "Voiceprint",
+        "type": "array"
+      },
+      "windows": {
+        "title": "Windows",
+        "type": "integer"
+      },
+      "consistency": {
+        "title": "Consistency",
+        "type": "number"
+      }
+    },
+    "required": [
+      "voiceprint",
+      "windows",
+      "consistency"
+    ],
+    "title": "VoiceEnrollment",
     "type": "object"
   }
 }

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
-from typing import Annotated, List, Literal, Optional
+from typing import Annotated, Dict, List, Literal, Optional
 
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -131,6 +131,17 @@ class AnalyzeIn(BaseModel):
     image_mime: str = Field(default="image/jpeg", max_length=64)
 
 
+class CopingIn(BaseModel):
+    """The strategy Vera suggested during this check-in and how it went. x is what /coping/suggest returned."""
+
+    strategy: str = Field(max_length=32)
+    x: List[float] = Field(max_length=32)
+    propensity: Optional[float] = Field(default=None, ge=0, le=1)
+    hour: Optional[int] = Field(default=None, ge=0, le=23)
+    tried: bool = False
+    rating: Optional[Literal["helped", "a_little", "no"]] = None
+
+
 class CheckInIn(BaseModel):
     occurred_at: Optional[datetime] = None
     distress_before: Optional[DistressInt] = None
@@ -141,6 +152,8 @@ class CheckInIn(BaseModel):
     threat: Optional[Literal["none", "unclear", "possible"]] = None
     vision_confident: Optional[bool] = None
     grounding_completed: bool = False
+    breathing_completed: bool = False
+    coping: Optional[CopingIn] = None
     transcript: Optional[E2EBlob] = None
 
 
@@ -160,6 +173,9 @@ class CheckInOut(BaseModel):
     threat: Optional[str]
     vision_confident: Optional[bool]
     grounding_completed: bool
+    breathing_completed: bool = False
+    coping_strategy: Optional[str] = None
+    coping_rating: Optional[str] = None
     transcript: Optional[E2EBlob]
     is_synthetic: bool
 
@@ -327,3 +343,34 @@ class HealthDayIn(BaseModel):
 
 class HealthUploadIn(BaseModel):
     days: List[HealthDayIn] = Field(max_length=400)
+
+
+# ---- coping coach -----------------------------------------------------------
+
+
+class CopingSuggestIn(BaseModel):
+    """What the phone knows at the results step. The server adds last night's sleep (if shared)."""
+
+    hour: int = Field(ge=0, le=23)
+    people_nearby: Optional[bool] = None
+    others_talking: Optional[bool] = None
+    earbuds: Optional[bool] = None
+
+
+class CopingSuggestOut(BaseModel):
+    strategy: Optional[str]
+    x: List[float]
+    propensity: Optional[float]
+    breathing: Dict[str, int]
+
+
+class ToolkitIn(BaseModel):
+    approved: List[str] = Field(max_length=32)
+
+
+# ---- voice ------------------------------------------------------------------
+
+
+class VoiceEnrollIn(BaseModel):
+    audio_b64: str = Field(max_length=6_000_000)
+    audio_mime: str = Field(default="audio/wav", max_length=64)

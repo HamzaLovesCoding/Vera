@@ -122,6 +122,7 @@ export default function RootLayout() {
             <Stack.Screen name="settings/audit" options={{ title: S.audit.title }} />
             <Stack.Screen name="settings/health" options={{ title: S.health.title }} />
             <Stack.Screen name="settings/badge" options={{ title: S.badge.connectTitle }} />
+            <Stack.Screen name="settings/voice" options={{ title: S.voice.title }} />
             <Stack.Screen name="settings/demo" options={{ title: S.demo.title }} />
           </Stack>
         </>

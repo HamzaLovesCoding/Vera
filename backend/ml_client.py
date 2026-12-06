@@ -1,6 +1,6 @@
 """The ONLY place the backend talks to ML models.
 
-Every ML feature in Vera goes through one of the six functions below. With
+Every ML feature in Vera goes through one of the functions below. With
 USE_MOCK_ML=true they return realistic mock data (see ml_mocks.py). With
 USE_MOCK_ML=false they POST JSON to the ML service at ML_BASE_URL.
 
@@ -93,6 +93,13 @@ class TriggerCount(BaseModel):
     count: int
 
 
+class CopingStat(BaseModel):
+    strategy: str
+    suggested: int
+    rated: int
+    help_rate: Optional[float] = Field(description="Mean rating, helped=1, a little=0.5, no=0. null if never rated.")
+
+
 class Insights(BaseModel):
     baseline_flags: List[BaselineFlag]
     top_triggers: List[TriggerCount]
@@ -100,7 +107,51 @@ class Insights(BaseModel):
         description="Mean (after - before) distress across check-ins in the window. "
         "Negative means distress went down. null if no check-ins."
     )
+    coping: List[CopingStat] = Field(default_factory=list, description="How each suggested strategy was rated.")
     generated_at: datetime
+
+
+# ---- coping coach --------------------------------------------------------
+# The ML service keeps no state: Vera stores each patient's model (encrypted) and
+# sends it with every call. The app has the wording for each strategy id.
+
+COPING_STRATEGIES = ["breathe_more", "hum", "grounding", "music", "reach_out", "postpone", "check_reminder"]
+CopingRating = Literal["helped", "a_little", "no"]
+
+
+class CopingContext(BaseModel):
+    hour: int = Field(ge=0, le=23, description="Local hour of the check-in.")
+    at_home: Optional[bool] = None
+    sleep_hours: Optional[float] = None
+    people_nearby: Optional[bool] = None
+    others_talking: Optional[bool] = None
+    noisy: Optional[bool] = None
+    earbuds: Optional[bool] = None
+    check_shown: Optional[bool] = None
+
+
+class BreathingPlan(BaseModel):
+    inhale_ms: int
+    exhale_ms: int
+    cycles: int
+
+
+class CopingSuggestion(BaseModel):
+    strategy: Optional[str] = Field(description="A strategy id, or null if none is approved and usable right now.")
+    propensity: Optional[float] = Field(ge=0, le=1)
+    x: List[float] = Field(description="The context features the choice was made on; sent back with the rating.")
+    model: Dict[str, Any] = Field(description="The patient's model. Vera saves it; the ML service keeps nothing.")
+    breathing: BreathingPlan
+
+
+class CopingModel(BaseModel):
+    model: Dict[str, Any]
+
+
+class VoiceEnrollment(BaseModel):
+    voiceprint: List[float] = Field(description="Numbers describing how the patient's voice sounds. Never audio.")
+    windows: int
+    consistency: float
 
 
 # Structured data sent with get_insights. The ML service has no database access:
@@ -129,11 +180,20 @@ class InsightsHealthDay(BaseModel):
     steps: Optional[int] = None
 
 
+class InsightsCoping(BaseModel):
+    at: datetime
+    strategy: str
+    rating: Optional[CopingRating] = None
+    hour: Optional[int] = None
+    people_nearby: Optional[bool] = None
+
+
 class InsightsInput(BaseModel):
     window_days: int
     checkins: List[InsightsCheckIn]
     entries: List[InsightsEntry]
     health: List[InsightsHealthDay]
+    coping: List[InsightsCoping] = Field(default_factory=list)
 
 
 class MLUnavailable(Exception):
@@ -205,10 +265,19 @@ def _mock() -> Any:
 # specific result (e.g. "unclear") so every UI state can be demoed.
 
 
-def analyze_audio(audio: bytes, mime_type: str = "audio/mp4", scenario: Optional[str] = None) -> AudioResult:
+def analyze_audio(
+    audio: bytes,
+    mime_type: str = "audio/mp4",
+    scenario: Optional[str] = None,
+    voiceprint: Optional[List[float]] = None,
+) -> AudioResult:
+    """voiceprint: the patient's enrolled voice (see enroll_voice), so their own voice isn't counted as someone else."""
     if settings.use_mock_ml:
         return _mock().analyze_audio(scenario)
-    return _post("/v1/analyze_audio", {"audio_b64": _b64(audio), "mime_type": mime_type}, AudioResult)
+    payload: Dict[str, Any] = {"audio_b64": _b64(audio), "mime_type": mime_type}
+    if voiceprint:
+        payload["voiceprint"] = voiceprint
+    return _post("/v1/analyze_audio", payload, AudioResult)
 
 
 def analyze_context(transcript: str, scenario: Optional[str] = None) -> ContextResult:
@@ -262,8 +331,38 @@ def get_insights(patient_id: str, data: InsightsInput) -> Insights:
     return result
 
 
+def suggest_coping(
+    model: Optional[Dict[str, Any]], approved: Optional[List[str]], context: CopingContext
+) -> CopingSuggestion:
+    if settings.use_mock_ml:
+        return _mock().suggest_coping(model, approved, context)
+    result = _post(
+        "/v1/suggest_coping",
+        {"model": model, "approved": approved, "context": context.model_dump()},
+        CopingSuggestion,
+    )
+    if result.strategy is not None and result.strategy not in COPING_STRATEGIES:
+        # The app only has wording for known ids; an unknown one is shown as no suggestion.
+        log.warning("ML suggested an unknown coping strategy")
+        result.strategy = None
+    return result
+
+
+def rate_coping(model: Dict[str, Any], strategy: str, x: List[float], rating: str) -> CopingModel:
+    if settings.use_mock_ml:
+        return _mock().rate_coping(model, strategy, x, rating)
+    return _post("/v1/rate_coping", {"model": model, "strategy": strategy, "x": x, "rating": rating}, CopingModel)
+
+
+def enroll_voice(audio: bytes, mime_type: str = "audio/wav") -> VoiceEnrollment:
+    if settings.use_mock_ml:
+        return _mock().enroll_voice(audio)
+    return _post("/v1/enroll_voice", {"audio_b64": _b64(audio), "mime_type": mime_type}, VoiceEnrollment)
+
+
 if __name__ == "__main__" and "--schema" in sys.argv:
     import json
 
-    for m in (AudioResult, ContextResult, VisionResult, ReflectionTranscript, JournalExtraction, InsightsInput, Insights):
+    for m in (AudioResult, ContextResult, VisionResult, ReflectionTranscript, JournalExtraction, InsightsInput, Insights,
+              CopingContext, CopingSuggestion, CopingModel, VoiceEnrollment):
         print(f"## {m.__name__}\n{json.dumps(m.model_json_schema(), indent=2)}\n")

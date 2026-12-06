@@ -1,6 +1,8 @@
+import { useState } from 'react';
+
 import { S } from '../../copy/strings';
 import { usePrefs } from '../../store/prefs';
-import { Body, Card, Choice, Heading, Screen, ToggleRow } from '../../ui/components';
+import { Body, Card, Choice, Field, Heading, Screen, ToggleRow } from '../../ui/components';
 
 // Scenario names must match backend/ml_mocks.py.
 const AUDIO = ['no_speech', 'tv', 'person_lunch', 'person_to_user', 'phone_speaker', 'next_room', 'own_voice', 'unclear', 'raised_voice'];
@@ -11,6 +13,9 @@ const opts = (xs: string[]) => [{ value: '', label: S.demo.random }, ...xs.map((
 
 export default function Demo() {
   const p = usePrefs();
+  // Saved when editing ends, not per keystroke (each save is a Keychain write).
+  const [badgeUrl, setBadgeUrl] = useState(p.pretendBadgeUrl ?? '');
+  const [badgeToken, setBadgeToken] = useState(p.pretendBadgeToken);
   return (
     <Screen>
       <Body>{S.demo.body}</Body>
@@ -33,6 +38,26 @@ export default function Demo() {
         <ToggleRow label={S.demo.shortCapture} value={p.shortCapture} onChange={(v) => p.update({ shortCapture: v })} />
         <ToggleRow label={S.demo.simulatedPhoto} value={p.simulatedPhoto} onChange={(v) => p.update({ simulatedPhoto: v })} />
       </Card>
+      <Heading>{S.demo.pretendBadge}</Heading>
+      <Body muted>{S.demo.pretendBadgeHint}</Body>
+      <Field
+        label={S.demo.pretendBadgeUrl}
+        value={badgeUrl}
+        onChangeText={setBadgeUrl}
+        onEndEditing={() => p.update({ pretendBadgeUrl: badgeUrl.trim() || null })}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+      />
+      <Field
+        label={S.demo.pretendBadgeToken}
+        value={badgeToken}
+        onChangeText={setBadgeToken}
+        onEndEditing={() => p.update({ pretendBadgeToken: badgeToken.trim() })}
+        autoCapitalize="none"
+        autoCorrect={false}
+        secureTextEntry
+      />
     </Screen>
   );
 }

@@ -11,8 +11,10 @@ from sqlalchemy.orm import Session
 import ml_client
 from ..db import get_db
 from ..models import AccessGrant, AuditEvent, CheckIn, InsightsCache, JournalEntry, User, utcnow
+from ..schemas import ToolkitIn
 from ..security import active_grant_or_403, require_clinician
 from ..services.insights import build_input
+from .coping import load_profile, save_profile
 
 router = APIRouter(prefix="/clinician", tags=["clinician"])
 
@@ -192,3 +194,44 @@ def _store_insights(db: Session, patient_id: str, result: Dict[str, Any]) -> Non
         if row:
             row.data, row.generated_at = result, utcnow()
             db.commit()
+
+
+# ---- coping toolkit -------------------------------------------------------
+# Vera only suggests strategies the patient's clinician has approved. All are approved until changed.
+
+
+def _toolkit(approved: Any) -> Dict[str, Any]:
+    return {
+        "strategies": [
+            {"id": sid, "approved": approved is None or sid in approved} for sid in ml_client.COPING_STRATEGIES
+        ]
+    }
+
+
+@router.get("/patients/{patient_id}/toolkit")
+def get_toolkit(patient_id: str, user: User = Depends(require_clinician), db: Session = Depends(get_db)):
+    p = _patient(db, user, patient_id, "toolkit")
+    return _toolkit(load_profile(db, p.id).get("approved"))
+
+
+@router.put("/patients/{patient_id}/toolkit")
+def put_toolkit(
+    patient_id: str, body: ToolkitIn, user: User = Depends(require_clinician), db: Session = Depends(get_db)
+):
+    active_grant_or_403(db, user, patient_id)
+    unknown = sorted(set(body.approved) - set(ml_client.COPING_STRATEGIES))
+    if unknown:
+        raise HTTPException(422, f"Unknown strategies: {', '.join(unknown)}")
+    profile = load_profile(db, patient_id)
+    approved = [s for s in ml_client.COPING_STRATEGIES if s in body.approved]
+    db.add(
+        AuditEvent(
+            patient_id=patient_id,
+            clinician_id=user.id,
+            clinician_name=user.display_name,
+            action="changed",
+            resource="toolkit",
+        )
+    )
+    save_profile(db, patient_id, {**profile, "approved": approved})
+    return _toolkit(approved)

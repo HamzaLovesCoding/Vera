@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 import pytest
 from cryptography.exceptions import InvalidTag
@@ -59,11 +60,20 @@ def test_structured_fields_are_not_plaintext_in_db(patient):
     patient.patch("/me/settings", json={"health_sharing_enabled": True})
     patient.post("/health/daily", json={"days": [{"day": "2026-01-01", "sleep_hours": 4.25}]})
     make_entry(patient)
+    s = patient.post("/coping/suggest", json={"hour": 20}).json()
+    patient.post("/checkins", json={"coping": {"strategy": s["strategy"], "x": s["x"], "rating": "helped"}})
+    import base64, io, wave
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000), w.writeframes(b"\x00\x00" * 16000 * 10)
+    patient.post("/voice/enroll", json={"audio_b64": base64.b64encode(buf.getvalue()).decode()})
 
-    dump = _dump_database()
+    # Drop the ciphertext first: a short needle like "hum" can turn up by chance inside base64.
+    dump = re.sub(r"v1:[A-Za-z0-9+/=]+", "", _dump_database())
     # Look for JSON keys and values that only exist inside the encrypted blobs. (Avoid bare
     # numbers: they can legitimately appear inside timestamps.)
-    for needle in ("next_room", "distress_before", "Sam Trusted", "+15555550123", "sleep_hours", "crowded place", "hearing my name"):
+    for needle in ("next_room", "distress_before", "Sam Trusted", "+15555550123", "sleep_hours", "crowded place",
+                   "hearing my name", s["strategy"], "counts", "vector", "consistency"):
         assert needle not in dump, f"{needle!r} found in plaintext"
 
 

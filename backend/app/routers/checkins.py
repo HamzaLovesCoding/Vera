@@ -12,7 +12,9 @@ from ..db import get_db
 from ..models import CheckIn, User, utcnow
 from ..schemas import AnalyzeIn, CheckInIn, CheckInOut, CheckInPatch, E2EBlob
 from ..security import require_patient
+from .coping import learn_from_rating
 from .e2e import check_key_version
+from .voice import voiceprint_for
 
 router = APIRouter(prefix="/checkins", tags=["checkins"])
 
@@ -28,6 +30,7 @@ def _decode(b64: str, what: str) -> bytes:
 def analyze(
     body: AnalyzeIn,
     user: User = Depends(require_patient),
+    db: Session = Depends(get_db),
     x_mock_scenario: Optional[str] = Header(default=None),
     x_mock_vision: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
@@ -46,7 +49,9 @@ def analyze(
 
     if audio is not None:
         try:
-            a = ml_client.analyze_audio(audio, body.audio_mime, scenario=x_mock_scenario)
+            a = ml_client.analyze_audio(
+                audio, body.audio_mime, scenario=x_mock_scenario, voiceprint=voiceprint_for(db, user.id)
+            )
             out["audio"] = a.model_dump()
             if a.speech_detected and a.transcript.strip():
                 try:
@@ -84,6 +89,9 @@ def _out(c: CheckIn) -> CheckInOut:
         threat=d.get("threat"),
         vision_confident=d.get("vision_confident"),
         grounding_completed=bool(d.get("grounding_completed")),
+        breathing_completed=bool(d.get("breathing_completed")),
+        coping_strategy=(d.get("coping") or {}).get("strategy"),
+        coping_rating=(d.get("coping") or {}).get("rating"),
         transcript=transcript,
         is_synthetic=c.is_synthetic,
     )
@@ -103,6 +111,9 @@ def create(body: CheckInIn, user: User = Depends(require_patient), db: Session =
         c.e2e_key_version = body.transcript.key_version
     db.add(c)
     db.commit()
+    cp = body.coping
+    if cp and cp.rating:
+        learn_from_rating(db, user.id, cp.strategy, cp.x, cp.rating)
     return _out(c)
 
 

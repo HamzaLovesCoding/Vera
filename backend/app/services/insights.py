@@ -51,4 +51,21 @@ def build_input(db: Session, patient: User, days: int = 60) -> ml_client.Insight
             for e in entries
         ],
         health=[ml_client.InsightsHealthDay(day=h.day, **h.metrics) for h in health],
+        coping=[_coping(c) for c in checkins if (c.data.get("coping") or {}).get("strategy")],
+    )
+
+
+# Index of "people_nearby" in the coach's feature list (see the ML service's coach/context.py).
+_PEOPLE_NEARBY = 6
+
+
+def _coping(c: CheckIn) -> ml_client.InsightsCoping:
+    cp = c.data["coping"]
+    x = cp.get("x") or []
+    return ml_client.InsightsCoping(
+        at=_aware(c.created_at),
+        strategy=cp["strategy"],
+        rating=cp.get("rating"),
+        hour=cp.get("hour"),
+        people_nearby=bool(x[_PEOPLE_NEARBY]) if len(x) > _PEOPLE_NEARBY else None,
     )

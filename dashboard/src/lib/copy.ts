@@ -68,6 +68,33 @@ export const C = {
   entriesCount: (n: number) => `${n} reflections`,
   avgChange: (n: number | null) =>
     n == null ? "No rated check-ins" : `Average change after check-in: ${n > 0 ? "+" : ""}${n.toFixed(1)} points`,
+  helped: "What helped",
+  helpedHelp:
+    "After trying an idea from Vera's coach, the patient answers “Did that help?”. Score: helped = 1, a little = ½, not really = 0. Counts are small, so read it as a conversation starter.",
+  ideaCol: "Idea",
+  suggestedCol: "Suggested",
+  ratedCol: "Rated",
+  scoreCol: "Helped score",
+  notRated: "not rated yet",
+  noCoping: "No coping ideas suggested yet.",
+  toolkit: "Coping ideas Vera may suggest",
+  toolkitHelp:
+    "After a check-in, Vera's coach suggests one of these and learns which ones help this patient. Turn off any that aren't right for them. The patient can see this change in their audit log. Grounding and slow breathing stay available for the patient to choose themselves.",
+  toolkitSaved: "Saved.",
+  toolkitFailed: "Couldn't save. Try again.",
+  toolkitUnavailable: "Couldn't load the coping ideas.",
+  strategies: {
+    breathe_more: { name: "Slow breathing", detail: "Paced breathing on screen and on the badge (4 s in, 6 s out)." },
+    hum: { name: "Hum a song", detail: "About a minute of humming." },
+    grounding: { name: "Grounding", detail: "5-4-3-2-1, pointing at objects the camera saw." },
+    music: { name: "Calming music", detail: "Only offered when earbuds are connected." },
+    reach_out: { name: "Reach out", detail: "Opens a blank text to their trusted contacts; they write and send it. Daytime only." },
+    postpone: { name: "Pick a later time", detail: "Postponing attention to voices until a set time. Daytime only." },
+    check_reminder: {
+      name: "What the check found",
+      detail: "Only when the mic heard no other speech and the camera saw no one.",
+    },
+  } as Record<string, { name: string; detail: string }>,
   deleteAccount: "Delete my clinician account",
   deleteConfirm: "Delete your clinician account? Patients will see their audit log entries kept, with your name.",
   back: "← All patients",

@@ -33,10 +33,14 @@ export type Summary = {
   entries: SummaryEntry[];
   health: HealthDay[];
 };
+/** help_rate: mean of the patient's "Did that help?" answers (helped 1, a little 0.5, not really 0). */
+export type CopingStat = { strategy: string; suggested: number; rated: number; help_rate: number | null };
 export type Insights = {
   baseline_flags: { title: string; detail: string }[];
   top_triggers: { trigger: string; count: number }[];
   distress_change: number | null;
+  coping?: CopingStat[];
   generated_at: string;
 };
+export type Toolkit = { strategies: { id: string; approved: boolean }[] };
 export type Reflection = { id: string; at: string; fields: SummaryEntry; text: E2EBlob };

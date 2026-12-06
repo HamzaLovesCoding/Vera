@@ -21,6 +21,7 @@ import { decryptText, openEnvelope } from "@/lib/e2e";
 import { fmtDateTime } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { Insights, Reflection, Summary } from "@/lib/types";
+import { ToolkitCard, WhatHelped } from "./CopingCards";
 import { VeraMark } from "./Logo";
 import { Button, Card, Notice, SyntheticBadge } from "./ui";
 
@@ -52,6 +53,7 @@ export function PatientView() {
   const [insights, setInsights] = useState<{ enabled: boolean; insights: Insights | null } | null>(null);
   const [reflections, setReflections] = useState<{ r: Reflection; text: string | null }[] | null>(null);
   const [revoked, setRevoked] = useState(false);
+  const onRevoked = useCallback(() => setRevoked(true), []);
   const [error, setError] = useState<string | null>(null);
 
   const guard = useCallback((e: unknown) => {
@@ -234,6 +236,17 @@ export function PatientView() {
           </>
         )}
       </Card>
+
+      <div className="grid lg:grid-cols-2 gap-6">
+        {insights?.enabled ? (
+          <WhatHelped coping={insights.insights?.coping} />
+        ) : (
+          <Card title={C.helped} help={C.helpedHelp}>
+            <p className="text-muted">{insightsFailed ? C.insightsUnavailable : insights ? C.analysisOff : C.loading}</p>
+          </Card>
+        )}
+        <ToolkitCard patientId={id} onRevoked={onRevoked} />
+      </div>
 
       <Card title={C.episodes} help={C.episodesHelp}>
         <div className="h-80" role="img" aria-label={C.episodes}>

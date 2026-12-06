@@ -1,12 +1,15 @@
 /**
  * Check-in (single press).
  *
- * 1. Audio: the last 15 s from the rolling buffer (grabbed at the press), or
- *    if that's off, listen for the next 15 s. Sent to the server straight away.
+ * 1. Audio: the badge's last 15 s when a badge is connected, else the phone's
+ *    rolling buffer (both grabbed at the press), else listen for the next 15 s.
+ *    Sent to the server straight away.
  * 2. Distress rating before, while the audio is being checked.
- * 3. One photo (optional), sent on its own.
+ * 3. One photo (optional), sent on its own. Skipped when the badge took one.
  * 4. Results in plain language + vibration pattern (+ earbud audio if on).
- * 5. Optional 5-4-3-2-1 grounding, distress rating after, save.
+ * 5. One coping idea from the coach (only ones the clinician approved), or the
+ *    grounding / breathing offer if the coach has nothing or is unreachable.
+ * 6. Distress rating after, "Did that help?" if an idea was tried, save.
  *
  * Audio and photo only exist in memory; the camera's temporary file is
  * deleted the moment it has been read.
@@ -18,9 +21,18 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { isPrivateOutputConnected } from '../../modules/vera-audio-route';
 import { api } from '../api/client';
-import type { AnalyzeOut, AudioResult, ContextResult, VisionResult } from '../api/types';
-import { takePressSnapshot } from '../badge/actions';
+import type {
+  AnalyzeOut,
+  AudioResult,
+  ContextResult,
+  CopingRating,
+  CopingStrategy,
+  CopingSuggestion,
+  VisionResult,
+} from '../api/types';
+import { takePressBadgeMedia, takePressSnapshot } from '../badge/actions';
 import { startCapture, stopCapture, useAudio } from '../capture/audioBuffer';
 import { S } from '../copy/strings';
 import { b64Standard } from '../crypto/e2e';
@@ -28,7 +40,9 @@ import { encryptForSave } from '../crypto/keys';
 import { HapticPattern, vibrate } from '../feedback/haptics';
 import { type SpeakResult, speakIfEnabled, stopSpeaking } from '../feedback/speech';
 import { usePrefs } from '../store/prefs';
-import { Body, Button, Card, DistressScale, Pill, Screen, Mark, Spinner, styles, Title, ToggleRow } from '../ui/components';
+import { Breathing, DEFAULT_BREATHING } from '../ui/Breathing';
+import { Body, Button, Card, Choice, DistressScale, Heading, Pill, Screen, Mark, Spinner, styles, Title, ToggleRow } from '../ui/components';
+import { CopingCard } from '../ui/CopingCard';
 import { Grounding } from '../ui/Grounding';
 import { VeraMark } from '../ui/Logo';
 import { font, space } from '../ui/theme';
@@ -38,13 +52,17 @@ const LOW_CONFIDENCE = 0.5;
 const PLACEHOLDER_JPEG =
   '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
 
-type Phase = 'before' | 'photo' | 'results' | 'grounding' | 'after' | 'done';
+type Phase = 'before' | 'photo' | 'results' | 'grounding' | 'breathing' | 'after' | 'done';
 type AudioState =
   | { kind: 'listening'; secondsLeft: number }
   | { kind: 'checking' }
   | { kind: 'done'; audio: AudioResult | null; context: ContextResult | null; unavailable: string[] }
   | { kind: 'no_mic' };
 type VisionState = { kind: 'none' } | { kind: 'checking' } | { kind: 'done'; vision: VisionResult | null };
+/** s is null when the coach is unreachable; s.strategy is null when nothing approved fits right now. */
+type CopingState = { kind: 'waiting' } | { kind: 'done'; s: CopingSuggestion | null; hour: number };
+// Strategies with their own step; the rest are done in the moment.
+const STEP_FOR: Partial<Record<CopingStrategy, Phase>> = { breathe_more: 'breathing', grounding: 'grounding' };
 
 export default function CheckIn() {
   const prefs = usePrefs();
@@ -54,6 +72,14 @@ export default function CheckIn() {
   const [audio, setAudio] = useState<AudioState>({ kind: 'checking' });
   const [vision, setVision] = useState<VisionState>({ kind: 'none' });
   const [groundingDone, setGroundingDone] = useState(false);
+  const [breathingDone, setBreathingDone] = useState(false);
+  const [coping, setCoping] = useState<CopingState>({ kind: 'waiting' });
+  const [tried, setTried] = useState(false);
+  const [rating, setRating] = useState<CopingRating | null>(null);
+  const [fromBadge, setFromBadge] = useState({ sound: false, photo: false });
+  // 'pending' while the badge is fetching a photo it was asked for; the phone's photo step is skipped then.
+  const badgePhoto = useRef<'pending' | 'yes' | 'no'>('no');
+  const askedCoach = useRef(false);
   const [spoken, setSpoken] = useState<SpeakResult>('off');
   const [saveWords, setSaveWords] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -64,14 +90,22 @@ export default function CheckIn() {
     if (started.current) return;
     started.current = true;
     const snapshot = takePressSnapshot();
-    if (snapshot) {
-      void analyzeAudio(snapshot);
-      return;
-    }
+    const badge = takePressBadgeMedia();
+    if (badge && prefs.badgePhoto) badgePhoto.current = 'pending';
     const seconds = prefs.shortCapture ? 5 : 15;
     let t: ReturnType<typeof setInterval> | undefined;
     let cancelled = false;
     void (async () => {
+      const media = badge ? await badge : null;
+      if (cancelled) return;
+      badgePhoto.current = media?.jpegB64 ? 'yes' : 'no';
+      setFromBadge({ sound: !!media?.wav, photo: !!media?.jpegB64 });
+      if (media?.jpegB64) void analyzeImage(media.jpegB64);
+      const wav = media?.wav ?? snapshot;
+      if (wav) {
+        void analyzeAudio(wav);
+        return;
+      }
       // Ask first: if the permission dialog opened mid-countdown it would eat the listening window.
       const perm = await requestRecordingPermissionsAsync();
       if (cancelled) return;
@@ -102,6 +136,18 @@ export default function CheckIn() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ---- coping idea: once the results are in, so it can use what was picked up ----
+  useEffect(() => {
+    const audioReady = audio.kind === 'done' || audio.kind === 'no_mic';
+    if (askedCoach.current || phase !== 'results' || !audioReady || vision.kind === 'checking') return;
+    askedCoach.current = true;
+    const hour = new Date().getHours();
+    api
+      .post<CopingSuggestion>('/coping/suggest', { hour, ...copingContext(audio, vision), earbuds: isPrivateOutputConnected() })
+      .then((s) => setCoping({ kind: 'done', s, hour }))
+      .catch(() => setCoping({ kind: 'done', s: null, hour }));
+  }, [phase, audio, vision]);
 
   async function analyzeAudio(wav: Uint8Array) {
     setAudio({ kind: 'checking' });
@@ -134,6 +180,8 @@ export default function CheckIn() {
     setSaving(true);
     const a = audio.kind === 'done' ? audio : null;
     const v = vision.kind === 'done' ? vision.vision : null;
+    const c = coping.kind === 'done' ? coping : null;
+    const idea = c?.s;
     try {
       await api.post('/checkins', {
         distress_before: before,
@@ -144,6 +192,11 @@ export default function CheckIn() {
         threat: a?.context?.threat ?? null,
         vision_confident: v ? v.confidence >= LOW_CONFIDENCE && v.models_agree : null,
         grounding_completed: groundingDone,
+        breathing_completed: breathingDone,
+        coping:
+          c && idea?.strategy
+            ? { strategy: idea.strategy, x: idea.x, propensity: idea.propensity, hour: c.hour, tried, rating: tried ? rating : null }
+            : null,
         transcript: saveWords && a?.audio?.transcript ? encryptForSave(a.audio.transcript, 'checkin') : null,
       });
     } catch {
@@ -152,6 +205,18 @@ export default function CheckIn() {
     setSaving(false);
     setPhase('done');
   }
+
+  function afterBefore(): Phase {
+    return badgePhoto.current === 'no' ? 'photo' : 'results';
+  }
+
+  function tryIdea(strategy: CopingStrategy) {
+    setTried(true);
+    setPhase(STEP_FOR[strategy] ?? 'after');
+  }
+
+  const plan = (coping.kind === 'done' && coping.s?.breathing) || DEFAULT_BREATHING;
+  const suggestion = coping.kind === 'done' ? (coping.s?.strategy ?? null) : null;
 
   // ---- render -------------------------------------------------------------
   if (phase === 'before') {
@@ -163,10 +228,10 @@ export default function CheckIn() {
           value={before}
           onChange={(n) => {
             setBefore(n);
-            setPhase('photo');
+            setPhase(afterBefore());
           }}
         />
-        <Button variant="quiet" label={S.skip} onPress={() => setPhase('photo')} />
+        <Button variant="quiet" label={S.skip} onPress={() => setPhase(afterBefore())} />
         {/* Below the scale so the rows don't move under the user's finger when the status clears. */}
         <AudioStatusLine state={audio} />
       </Screen>
@@ -204,13 +269,49 @@ export default function CheckIn() {
     );
   }
 
+  if (phase === 'breathing') {
+    return (
+      <Screen>
+        <Breathing
+          plan={plan}
+          onDone={(completed) => {
+            setBreathingDone(completed);
+            setPhase('after');
+          }}
+        />
+      </Screen>
+    );
+  }
+
   if (phase === 'after') {
     const words = audio.kind === 'done' ? audio.audio?.transcript : '';
+    // Ideas done in the moment stay on screen while the person tries them.
+    const inMoment = tried && suggestion && !STEP_FOR[suggestion] ? S.coping.strategies[suggestion] : null;
     return (
       <Screen>
         <Mark />
+        {inMoment ? (
+          <Card tone="lavender" icon="leaf-outline" title={inMoment.title}>
+            <Body>{inMoment.body}</Body>
+            <Body muted>{S.coping.takeYourTime}</Body>
+          </Card>
+        ) : null}
         <Title center>{S.distress.after}</Title>
         <DistressScale value={after} onChange={setAfter} />
+        {tried && suggestion ? (
+          <>
+            <Heading>{S.checkin.helpedTitle}</Heading>
+            <Choice
+              value={rating}
+              onChange={(v) => setRating(v as CopingRating)}
+              options={[
+                { value: 'helped', label: S.checkin.helped },
+                { value: 'a_little', label: S.checkin.helpedALittle },
+                { value: 'no', label: S.checkin.helpedNo },
+              ]}
+            />
+          </>
+        ) : null}
         {words ? (
           <ToggleRow label={S.checkin.saveTranscript} detail={S.checkin.saveTranscriptDetail} value={saveWords} onChange={setSaveWords} />
         ) : null}
@@ -237,11 +338,22 @@ export default function CheckIn() {
       <Mark />
         <Title center>{S.checkin.resultsTitle}</Title>
       <AudioResults state={audio} />
+      {fromBadge.sound ? <Body muted>{S.badge.soundFromBadge}</Body> : null}
       {spoken === 'no_earbuds' ? <Body muted>{S.checkin.notReadAloud}</Body> : null}
       <VisionResults state={vision} />
+      {fromBadge.photo ? <Body muted>{S.badge.photoFromBadge}</Body> : null}
       <View style={{ gap: space.sm, marginTop: space.sm }}>
-        <Button label={S.checkin.groundingOffer} onPress={() => setPhase('grounding')} />
-        <Button variant="secondary" label={S.checkin.groundingSkip} onPress={() => setPhase('after')} />
+        {suggestion ? (
+          <CopingCard strategy={suggestion} onTry={() => tryIdea(suggestion)} onDismiss={() => setPhase('after')} />
+        ) : coping.kind === 'done' ? (
+          <>
+            <Button label={S.checkin.groundingOffer} onPress={() => setPhase('grounding')} />
+            <Button variant="secondary" label={S.checkin.breathingOffer} onPress={() => setPhase('breathing')} />
+            <Button variant="secondary" label={S.checkin.groundingSkip} onPress={() => setPhase('after')} />
+          </>
+        ) : (
+          <Button variant="secondary" label={S.checkin.groundingSkip} onPress={() => setPhase('after')} />
+        )}
       </View>
     </Screen>
   );
@@ -434,6 +546,22 @@ function VisionResults({ state }: { state: VisionState }) {
       ) : null}
     </Card>
   );
+}
+
+/**
+ * What the check picked up, as the coach's context. Unknown stays null: the coach only says "no one else
+ * was talking" when the mic positively heard no other speech AND the camera positively saw no one.
+ */
+function copingContext(audio: AudioState, vision: VisionState): { people_nearby: boolean | null; others_talking: boolean | null } {
+  const a = audio.kind === 'done' ? audio.audio : null;
+  const v = vision.kind === 'done' ? vision.vision : null;
+  // Any speech that isn't the person's own counts, including a TV: better to never wrongly say "no one".
+  const others_talking = a ? a.speech_detected && !a.own_voice : null;
+  const personSeen = v ? v.objects.some((o) => o.label === 'person' && o.confidence >= 0.6) : null;
+  const visionSure = !!v && v.confidence >= LOW_CONFIDENCE && v.models_agree;
+  const people_nearby =
+    personSeen || a?.source_label === 'person_nearby' ? true : visionSure && personSeen === false ? false : null;
+  return { people_nearby, others_talking };
 }
 
 function hapticFor(a: AudioResult | null, c: ContextResult | null): HapticPattern {
