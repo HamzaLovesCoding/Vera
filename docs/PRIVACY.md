@@ -10,10 +10,10 @@ Vera handles some of the most sensitive data a person has. This document says ex
 |---|---|---|---|
 | Check-in audio (15 s) | Phone memory → server memory → ML service | TLS in transit. **Never written to disk** on the phone or server. Discarded after analysis. | The ML service, briefly |
 | Check-in photo | Phone → server memory → ML service | TLS. Camera's temp file deleted right after reading. Never stored. | The ML service, briefly |
-| Badge sound and photo (if a badge is connected; the photo only if turned on) | Badge RAM → phone memory (local Wi-Fi) → server memory → ML service | Badge-to-phone is plain HTTP on the local network with a per-badge token handed over bonded Bluetooth. Never written to disk on the badge, phone or server | The ML service, briefly |
+| Badge sound and photo (if a badge is connected; the photo only if turned on) | Badge RAM → phone memory (local Wi-Fi) → server memory → ML service | Badge-to-phone: **encrypted** (XChaCha20-Poly1305) on the local Wi-Fi with a key that only travels over bonded Bluetooth, plus a per-badge token. Phone-to-server: TLS. Never written to disk on the badge, phone or server | The ML service, briefly |
 | Voiceprint (only after "Teach Vera my voice") | Stored on server, sent with each check-in's audio | AES-256-GCM at rest. 192 numbers derived from the voice; the recording itself is never kept. **Biometric-derived data**: "Forget my voice" deletes it | The server; the ML service per request |
 | Coping coach model and "Did that help?" answers | Stored on server, sent to the ML service per suggestion | AES-256-GCM at rest. Numbers only, no text | The server; the ML service per request; clinicians see per-idea totals; the insights service only if analysis is on |
-| Quick log recording | Phone memory → server memory → ML service | TLS. Never stored. | The ML service, briefly |
+| Quick log recording | **With speech to text on the phone set up:** stays in phone memory, turned into text there. **Otherwise:** phone memory → server memory → ML service | Never stored. TLS when sent | Nobody but the phone, or the ML service briefly |
 | Reflection text, saved check-in words | Stored on server | **End-to-end encrypted** (libsodium) on the phone before upload | The patient + clinicians they approved. **Not the server.** |
 | Ratings, categories, triggers, timestamps | Stored on server | TLS + **AES-256-GCM at rest** | The server; clinicians the patient approved; the insights service only if analysis is on |
 | Health metrics (sleep, HR, HRV, steps) | Stored on server only if sharing is on | TLS + AES-256-GCM at rest | Same as above |
@@ -39,16 +39,16 @@ Tests: `backend/tests/test_encryption.py` and `test_access_revoke.py` check, amo
 
 ### Where E2E encryption stops (read this before you describe it)
 
-**1. The ML tradeoff.** The ML models run on a server. To transcribe a reflection or extract its categories, the model has to see the audio or text. So:
+**1. The ML tradeoff, and what now runs on the phone.** Some models run on a server, and a model has to see what it analyses.
 
-- When a patient records a Quick log, the **audio and then the text pass through the server and the ML service in plaintext** (inside TLS). They're processed in memory and not stored or logged.
-- The *stored* copy is E2E encrypted. The *processing* is not.
-- A compromised or malicious server could capture that text while it's being processed. E2E protects the database and backups. It doesn't protect against the server operator at the moment of processing.
+- **Reflection details** (type, theme, triggers, risk flag) are worked out **on the phone** (D37). Typed reflections never leave it except encrypted.
+- **Quick log speech to text** runs **on the phone** once the person downloads the model (Settings → Speech to text on this phone, ~60 MB). Then the recording and its text never leave the phone except as the encrypted saved copy. Without the model, the recording goes to the server and ML service in plaintext (inside TLS), is turned into text in memory, and is discarded.
+- **Check-in sound and photos** still go to the ML service in plaintext (inside TLS): sound and object recognition don't run on the phone. A compromised server could capture them while they're processed. E2E protects the database and backups, not the server at processing time.
 
-Accurate: *"Reflections are end-to-end encrypted at rest. To turn speech into text, the recording is processed on our server and immediately discarded."*
-Not accurate: ~~"Vera can never see your reflections."~~
+Accurate: *"With on-phone speech to text set up, your reflections never leave your phone unencrypted, not even as a recording."* / *"Reflections are end-to-end encrypted. Vera's server can't read them."*
+Not accurate: ~~"Vera never sees anything you record."~~ (check-ins are analysed on the server) ~~"Every reflection stays on your phone."~~ (only with the model set up).
 
-What would fix it: on-device transcription and extraction (e.g. Whisper and a small model running on the phone). Then nothing would need to leave the phone in plaintext. It's the right direction for a real product, but it's a lot of work and drains the battery, so it isn't in the prototype.
+What would go further: running the check-in's sound and vision models on the phone too.
 
 **2. Structured data is not E2E encrypted.** Categories, ratings, triggers and health metrics are encrypted at rest with a key the *server* holds. That's deliberate: the clinician charts and the insights service need to compute over them. It protects a stolen database or backup, but not a compromised running server.
 

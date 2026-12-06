@@ -257,6 +257,19 @@ export const S = {
     finished: 'Done. Notice how you feel now.',
   },
 
+  transcription: {
+    title: 'Speech to text',
+    body: 'Vera can turn your Quick log recordings into text right here, so the recording never leaves your phone. Vera’s server only gets an encrypted copy of your words.',
+    size: 'It needs a one-time download of about 60 MB. Wi-Fi is best.',
+    download: 'Download (60 MB)',
+    downloading: (pct: number) => `Downloading… ${pct}%`,
+    ready: 'Set up. Quick log recordings are turned into text on this phone.',
+    missing: 'Not set up yet. Until it is, Quick log recordings go to Vera’s server to be turned into text, then deleted.',
+    failed: 'The download didn’t finish. Check your connection and try again.',
+    remove: 'Remove from this phone',
+    removeConfirm: 'Remove speech to text from this phone? Quick log will send recordings to Vera’s server again.',
+  },
+
   voice: {
     title: 'Teach Vera my voice',
     body: 'Read the passage below out loud, in your normal voice, until the timer ends. Then, when the mic picks up your own voice, a check-in says so instead of counting it as someone else.',
@@ -313,7 +326,10 @@ export const S = {
     recording: (s: number) => `Recording · ${s}s`,
     typeInstead: 'Type instead',
     transcribing: 'Turning your recording into text…',
-    audioNote: 'Your recording is sent to Vera’s processing service to turn it into text, then deleted. Only the text is kept, encrypted.',
+    transcribingHere: 'Turning your recording into text on this phone…',
+    audioNote:
+      'Your recording is sent to Vera’s processing service to turn it into text, then deleted. Only the text is kept, encrypted. To keep recordings on this phone, set up speech to text in Settings.',
+    audioNoteHere: 'Your recording stays on this phone. It’s turned into text here, then deleted. Only the text is kept, encrypted.',
     textLabel: 'Your reflection',
     textHint: 'You can change anything here before saving.',
     whereTitle: 'Did it seem to come from outside or inside your head?',
@@ -327,7 +343,6 @@ export const S = {
     noTriggers: 'None noted',
     saved: 'Saved to your journal.',
     transcribeFailed: "Vera couldn't turn the recording into text. You can type it instead.",
-    extractFailed: "Vera couldn't read the details right now. You can fill them in yourself.",
     tooLong: 'Recordings stop after 3 minutes.',
   },
 
@@ -435,6 +450,7 @@ export const S = {
     ],
     badge: 'Badge',
     voice: 'Teach Vera my voice',
+    transcription: 'Speech to text on this phone',
     demo: 'Demo tools',
     deleteAll: 'Delete all my data',
     deleteAllDetail:
@@ -515,9 +531,10 @@ export const S = {
     crisisSide: 'Where the 988 button sits',
     pretendBadge: 'Pretend badge',
     pretendBadgeHint:
-      'Simulators have no Bluetooth. Point this at a laptop running badge_server.py with BADGE_FAKE=1 to use its camera and mic as the badge.',
+      'Simulators have no Bluetooth. Point this at a laptop running badge_server.py with BADGE_FAKE=1 to use its camera and mic as the badge. The key is the one it prints when it starts.',
     pretendBadgeUrl: 'Address, like http://192.168.1.20:8001',
     pretendBadgeToken: 'Badge token',
+    pretendBadgeKey: 'Badge key (64 characters)',
     left: 'Left',
     right: 'Right',
   },

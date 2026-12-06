@@ -66,6 +66,11 @@ export default function Settings() {
         <ListRow icon="heart-outline" title={S.settings.health} onPress={() => router.push('/settings/health')} />
         <ListRow icon="radio-button-on-outline" title={S.settings.badge} onPress={() => router.push('/settings/badge')} />
         <ListRow icon="mic-outline" title={S.settings.voice} onPress={() => router.push('/settings/voice')} />
+        <ListRow
+          icon="phone-portrait-outline"
+          title={S.settings.transcription}
+          onPress={() => router.push('/settings/transcription')}
+        />
       </ListGroup>
 
       <SectionLabel>{S.settings.privacy}</SectionLabel>

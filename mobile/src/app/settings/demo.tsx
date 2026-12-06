@@ -16,6 +16,7 @@ export default function Demo() {
   // Saved when editing ends, not per keystroke (each save is a Keychain write).
   const [badgeUrl, setBadgeUrl] = useState(p.pretendBadgeUrl ?? '');
   const [badgeToken, setBadgeToken] = useState(p.pretendBadgeToken);
+  const [badgeKey, setBadgeKey] = useState(p.pretendBadgeKey);
   return (
     <Screen>
       <Body>{S.demo.body}</Body>
@@ -54,6 +55,15 @@ export default function Demo() {
         value={badgeToken}
         onChangeText={setBadgeToken}
         onEndEditing={() => p.update({ pretendBadgeToken: badgeToken.trim() })}
+        autoCapitalize="none"
+        autoCorrect={false}
+        secureTextEntry
+      />
+      <Field
+        label={S.demo.pretendBadgeKey}
+        value={badgeKey}
+        onChangeText={setBadgeKey}
+        onEndEditing={() => p.update({ pretendBadgeKey: badgeKey.trim() })}
         autoCapitalize="none"
         autoCorrect={false}
         secureTextEntry

@@ -17,6 +17,8 @@ export const STATUS_CHAR = '7e5a0004-6c1f-4d6b-9a2e-5b8f3c1d0e01';
 export const MEDIA_URL_CHAR = '7e5a0007-6c1f-4d6b-9a2e-5b8f3c1d0e01';
 /** The token those requests need (X-Badge-Token). Encrypted read: only a bonded phone gets it. */
 export const MEDIA_TOKEN_CHAR = '7e5a0008-6c1f-4d6b-9a2e-5b8f3c1d0e01';
+/** 32 bytes that decrypt the media. Encrypted read, and never sent over Wi-Fi, so the token alone reveals nothing. */
+export const MEDIA_KEY_CHAR = '7e5a0009-6c1f-4d6b-9a2e-5b8f3c1d0e01';
 const BATTERY_SERVICE = '0000180f-0000-1000-8000-00805f9b34fb';
 const BATTERY_LEVEL_CHAR = '00002a19-0000-1000-8000-00805f9b34fb';
 
@@ -122,12 +124,13 @@ async function readInfo(): Promise<BadgeInfo | null> {
 }
 
 /** Where to fetch the badge's camera frame and sound, or null if this badge has none. */
-export async function readBadgeMedia(): Promise<{ url: string; token: string } | null> {
+export async function readBadgeMedia(): Promise<{ url: string; token: string; key: Uint8Array | null } | null> {
   const url = await readChar(VERA_SERVICE, MEDIA_URL_CHAR);
   const href = url ? ascii(url) : '';
   if (!/^http:\/\/[\w.-]+(:\d+)?$/.test(href)) return null; // only a LAN address the badge itself reports
   const token = await readChar(VERA_SERVICE, MEDIA_TOKEN_CHAR);
-  return { url: href, token: token ? ascii(token) : '' };
+  const key = await readChar(VERA_SERVICE, MEDIA_KEY_CHAR);
+  return { url: href, token: token ? ascii(token) : '', key: key && key.length === 32 ? key : null };
 }
 
 export function badgeConnected(): boolean {

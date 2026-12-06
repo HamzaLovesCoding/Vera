@@ -126,6 +126,8 @@ Response
 
 Structured fields from a reflection's text (the user may have edited the transcript first).
 
+> The app now runs a copy of these rules on the phone so the text never leaves it unencrypted (DECISIONS.md D37), and no longer calls this endpoint. It stays in the contract for the backend route and tests. Rule changes need the same change in `mobile/src/journal/extract.ts`.
+
 Request
 ```json
 { "text": "At work two people were laughing near the printer and I was sure it was about me..." }

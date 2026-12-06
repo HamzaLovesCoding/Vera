@@ -34,6 +34,7 @@ Service **Vera Badge** `7e5a0001-6c1f-4d6b-9a2e-5b8f3c1d0e01`
 | Status | `7e5a0004-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Read, Notify | 4 bytes |
 | Media URL | `7e5a0007-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Read | ASCII, ≤ 64 bytes |
 | Media Token | `7e5a0008-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Read (**encrypted**) | ASCII, ≤ 64 bytes |
+| Media Key | `7e5a0009-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Read (**encrypted**) | 32 bytes |
 
 Also include the standard **Battery Service** `0x180F` with **Battery Level** `0x2A19` (uint8 %, Read + Notify).
 
@@ -83,13 +84,15 @@ Stop (1 byte): `0x00` stops whatever is playing. The phone sends it when the per
 | 2 | firmware minor |
 | 3 | flags: bit0 = has mic, bit1 = has camera, bit2 = charging |
 
-### Media URL and Media Token (read)
+### Media URL, Media Token and Media Key (read)
 
 A badge with a camera or mic serves them on the local Wi-Fi, because Bluetooth is too slow for media (15 s of audio is ~480 KB). Media URL is where, e.g. `http://192.168.1.20:8001`; empty if the badge has no media. Media Token is the secret the phone sends as `X-Badge-Token`. It is **encrypted-read**, so only the bonded phone can read it and nobody types it in.
 
+Media Key (also encrypted-read) is 32 bytes that **encrypt both responses**. Each body is a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext (libsodium `crypto_aead_xchacha20poly1305_ietf`), with additional data `vera-badge|frame` or `vera-badge|room_audio`. The key never crosses the Wi-Fi, so someone who sniffs the token from a request still gets only ciphertext. The phone treats anything that doesn't decrypt as no media.
+
 | Route | Returns |
 |---|---|
-| `GET /room_audio` | The last 15 s as 16 kHz mono 16-bit WAV, from a RAM-only ring buffer |
+| `GET /room_audio` | The last 15 s as 16 kHz mono 16-bit WAV, from a RAM-only ring buffer (encrypted, as above) |
 | `GET /frame` | One JPEG from the camera, taken now |
 
 The phone fetches these at the moment of a single press (4 s timeout) and falls back to its own mic and camera if they don't arrive. The badge never writes audio or images to storage.

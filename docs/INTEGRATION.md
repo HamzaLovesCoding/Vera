@@ -61,8 +61,8 @@ The ML service never talks to the phone, the dashboard or the database. Only `ba
 6. Only a summary is saved: distress before/after, `speech_detected`, `source_label`, `own_voice`, `threat`, whether vision was confident, which idea was suggested and its rating. The transcript is end-to-end encrypted on the phone before saving. Audio and images are never stored.
 
 ### Quick log (long press)
-1. Phone records up to 3 minutes and sends it to `POST /journal/transcribe` → `transcribe_reflection`.
-2. The user can edit the text, then the phone sends it to `POST /journal/extract` → `extract_journal`.
+1. Phone records up to 3 minutes. If speech to text is set up on the phone, Whisper runs there (`mobile/src/journal/transcriber.ts`) and nothing is sent. Otherwise it goes to `POST /journal/transcribe` → `transcribe_reflection`.
+2. The user can edit the text. The phone works out the fields itself with a copy of `extract_journal`'s rules (`mobile/src/journal/extract.ts`, checked by `npm run check:extract`). The app no longer calls `POST /journal/extract` (D37); if you change `extract_journal`'s rules, change that file too and regenerate `mobile/scripts/extract-cases.json`.
 3. If `risk_flag` is true, the app immediately opens a support screen with 988 and the trusted contacts.
 4. The phone encrypts the text and saves it. The server only stores the ciphertext plus the extracted fields (`type`, `theme`, `distress`, `triggers`).
 
@@ -142,10 +142,12 @@ The badge is a BLE peripheral. The phone is the central. The firmware decides th
 |---|---|
 | `docs/BADGE_BLE_SPEC.md` | UUIDs, byte layouts, timing |
 | `mobile/src/badge/ble.ts` | Scanning, connecting, decoding Button Events and Status, reading Media URL/Token and battery, writing haptics and breathing |
-| `mobile/src/badge/badgeMedia.ts` | Fetching the badge's sound and photo over Wi-Fi |
+| `mobile/src/badge/badgeMedia.ts` | Fetching and decrypting the badge's sound and photo over Wi-Fi |
 | `mobile/src/badge/events.ts` | Gesture codes and the press detector the simulator uses (match its timing) |
 | `mobile/src/badge/actions.ts` | What each gesture does in the app |
 | `mobile/src/badge/BadgeSimulator.tsx` | On-screen stand-in for the badge |
+
+Testing the real badge once the parts arrive: [HARDWARE_TEST.md](HARDWARE_TEST.md).
 
 Open hardware questions:
 - **Battery level.** The badge reports a fixed percentage until something reads the UPS board's charge.
@@ -180,6 +182,7 @@ The full app (iOS simulator, dashboard) is in the root [README](../README.md). I
 
 - [ML_CONTRACT.md](ML_CONTRACT.md): current request/response JSON for all endpoints
 - [BADGE_BLE_SPEC.md](BADGE_BLE_SPEC.md): current badge interface
+- [HARDWARE_TEST.md](HARDWARE_TEST.md): step-by-step test on the real badge
 - [PRIVACY.md](PRIVACY.md): what's encrypted and where protection stops
 - [DECISIONS.md](DECISIONS.md): why things are the way they are (D5–D10 and D30–D35 are the ML-, capture- and badge-related ones)
 - [LANGUAGE.md](LANGUAGE.md): the language rule for anything shown to patients

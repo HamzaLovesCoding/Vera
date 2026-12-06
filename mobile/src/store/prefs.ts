@@ -20,6 +20,8 @@ export type Prefs = {
   /** Demo tools: a badge served from a laptop (badge_server.py with BADGE_FAKE=1), for simulators. */
   pretendBadgeUrl: string | null;
   pretendBadgeToken: string;
+  /** The key badge_server.py prints at start (64 hex characters); a real badge hands it over Bluetooth. */
+  pretendBadgeKey: string;
 };
 
 const DEFAULTS: Prefs = {
@@ -36,6 +38,7 @@ const DEFAULTS: Prefs = {
   simulatedPhoto: false,
   pretendBadgeUrl: null,
   pretendBadgeToken: '',
+  pretendBadgeKey: '',
 };
 
 const KEY = 'vera.prefs';

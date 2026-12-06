@@ -46,7 +46,7 @@ Optional 15 s variant: switch the sound result to `unclear` and show that Vera s
 ## 1:30–2:15 · Quick log + safety (long press)
 1. **Hold** the badge for 2 seconds.
 2. Rate distress, tap **Start recording**, speak for a few seconds, **Stop**.
-3. Transcript appears. "The audio is deleted; only text is kept, encrypted on the phone."
+3. Transcript appears. With speech to text set up (Settings → Speech to text on this phone; download it before the demo), say: "That was turned into text on the phone. The recording never left it, and only an encrypted copy of the words goes to our server." Demo scenarios in Demo tools use the server's mock instead, so clear the Quick log scenario to show this.
 4. Tap **Continue**. With the `risk` scenario, the **support screen** opens immediately: calm, 988 call/text, text trusted contact. "No diagnosis, no alarm, just people to talk to. This is the only red in the app."
 5. Back to Vera.
 
