@@ -8,7 +8,7 @@
  * If extraction returns risk_flag=true, the calm support screen opens at once.
  */
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, View } from 'react-native';
 
 import { api } from '../api/client';
@@ -235,7 +235,7 @@ export default function QuickLog() {
 }
 
 function RecordingPulse() {
-  const v = useRef(new Animated.Value(0)).current;
+  const v = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     const loop = Animated.loop(Animated.timing(v, { toValue: 1, duration: 1600, useNativeDriver: true }));
     loop.start();

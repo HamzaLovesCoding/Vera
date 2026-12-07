@@ -49,6 +49,12 @@ def test_suggest_then_rating_teaches_the_model(patient):
     assert _profile(patient.id)["model"]["counts"][s["strategy"]] == 1
 
 
+def test_noisy_reaches_the_coach(patient):
+    quiet = patient.post("/coping/suggest", json={"hour": 20}).json()["x"]
+    loud = patient.post("/coping/suggest", json={"hour": 20, "noisy": True}).json()["x"]
+    assert quiet[-1] == 0.0 and loud[-1] == 1.0  # "noisy" is the coach's last feature
+
+
 def test_only_approved_strategies_are_suggested(patient, clinician):
     connect(patient, clinician)
     t = clinician.get(f"/clinician/patients/{patient.id}/toolkit")

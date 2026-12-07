@@ -37,7 +37,7 @@ The $165 list is missing a tactile push button, a 2×20 GPIO header (or solder w
 
 With the free nRF Connect app on the iPhone:
 
-1. Scan, connect to **Vera Badge**, accept the pairing.
+1. Scan, connect to **Vera Badge**. Before pairing, write `03` to `…0003`: the motor should **not** buzz (only a paired phone may drive it). Then read `…0009`; iOS should ask to pair. Accept.
 2. Service `7e5a0001-…`: turn on notifications for `…0002`, press the button. A single tap shows `01 01 …`.
 3. Write `03` to `…0003`: two pulses. `FE 28 3C 06`: breathing pulses. `00`: stops.
 4. Read `…0007` (Wi-Fi address), `…0008` (token) and `…0009` (32-byte media key).
@@ -66,7 +66,7 @@ Settings → Badge → Scan → Connect. Firmware, mic and camera should show. T
 
 ## 7. Battery
 
-Charge fully, use it normally, time it. The 5–8 hour estimate is unmeasured.
+Charge fully, use it normally, time it. The 5–8 hour estimate is unmeasured. The camera stays switched on so a photo is ready at once, and that is probably the biggest drain. If the battery falls short, switching it on only for each press is the first fix (costs about a second per photo).
 
 ## Demo-day traps
 

@@ -16,7 +16,7 @@ import { BadgeGesture, emitBadgeGesture, PressPatternDetector } from './events';
 export function BadgeSimulator() {
   const [holding, setHolding] = useState(false);
   const det = useRef<PressPatternDetector | null>(null);
-  const press = useRef(new Animated.Value(1)).current;
+  const press = useState(() => new Animated.Value(1))[0];
 
   useEffect(() => {
     det.current = new PressPatternDetector((g) => emitBadgeGesture(g, 'simulator'), setHolding);

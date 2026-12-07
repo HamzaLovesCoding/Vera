@@ -55,6 +55,7 @@ def suggest(body: CopingSuggestIn, user: User = Depends(require_patient), db: Se
         sleep_hours=_last_night_sleep(db, user),
         people_nearby=body.people_nearby,
         others_talking=body.others_talking,
+        noisy=body.noisy,
         earbuds=body.earbuds,
         check_shown=True,  # Vera always shows what the check picked up
     )

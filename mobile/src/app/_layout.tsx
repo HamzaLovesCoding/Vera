@@ -29,7 +29,9 @@ import { colors, font, space, type } from '../ui/theme';
 function BadgeRouter() {
   const path = usePathname();
   const pathRef = useRef(path);
-  pathRef.current = path;
+  useEffect(() => {
+    pathRef.current = path;
+  }, [path]);
   useEffect(() => onBadgeGesture((g) => handleGesture(g, pathRef.current)), []);
   useEffect(refreshModelStatus, []);
   return null;

@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -80,7 +80,7 @@ export function FadeIn({
   delay?: number;
   style?: StyleProp<ViewStyle>;
 }) {
-  const v = useRef(new Animated.Value(0)).current;
+  const v = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     Animated.timing(v, { toValue: 1, duration: 280, delay, easing: EASE, useNativeDriver: true }).start();
   }, [v, delay]);
@@ -206,7 +206,7 @@ export function Tappable({
   accessibilityRole?: 'button' | 'link' | 'radio';
   accessibilityState?: { disabled?: boolean; selected?: boolean; checked?: boolean };
 }) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const scale = useState(() => new Animated.Value(1))[0];
   const to = (v: number) => Animated.timing(scale, { toValue: v, duration: 120, easing: EASE, useNativeDriver: true }).start();
   return (
     <Pressable

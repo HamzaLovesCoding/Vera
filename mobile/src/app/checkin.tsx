@@ -33,7 +33,7 @@ import type {
   VisionResult,
 } from '../api/types';
 import { takePressBadgeMedia, takePressSnapshot } from '../badge/actions';
-import { startCapture, stopCapture, useAudio } from '../capture/audioBuffer';
+import { isNoisy, startCapture, stopCapture, useAudio } from '../capture/audioBuffer';
 import { S } from '../copy/strings';
 import { b64Standard } from '../crypto/e2e';
 import { encryptForSave } from '../crypto/keys';
@@ -56,7 +56,7 @@ type Phase = 'before' | 'photo' | 'results' | 'grounding' | 'breathing' | 'after
 type AudioState =
   | { kind: 'listening'; secondsLeft: number }
   | { kind: 'checking' }
-  | { kind: 'done'; audio: AudioResult | null; context: ContextResult | null; unavailable: string[] }
+  | { kind: 'done'; audio: AudioResult | null; context: ContextResult | null; unavailable: string[]; noisy: boolean | null }
   | { kind: 'no_mic' };
 type VisionState = { kind: 'none' } | { kind: 'checking' } | { kind: 'done'; vision: VisionResult | null };
 /** s is null when the coach is unreachable; s.strategy is null when nothing approved fits right now. */
@@ -151,17 +151,18 @@ export default function CheckIn() {
 
   async function analyzeAudio(wav: Uint8Array) {
     setAudio({ kind: 'checking' });
+    const noisy = isNoisy(wav);
     try {
       const r = await api.post<AnalyzeOut>(
         '/checkins/analyze',
         { audio_b64: b64Standard(wav), audio_mime: 'audio/wav' },
         { mock: 'audio' },
       );
-      setAudio({ kind: 'done', audio: r.audio, context: r.context, unavailable: r.unavailable });
+      setAudio({ kind: 'done', audio: r.audio, context: r.context, unavailable: r.unavailable, noisy });
       void vibrate(hapticFor(r.audio, r.context));
       void speakIfEnabled(spokenSummary(r.audio, r.context)).then(setSpoken);
     } catch {
-      setAudio({ kind: 'done', audio: null, context: null, unavailable: ['audio'] });
+      setAudio({ kind: 'done', audio: null, context: null, unavailable: ['audio'], noisy });
       void vibrate('unclear');
     }
   }
@@ -552,7 +553,10 @@ function VisionResults({ state }: { state: VisionState }) {
  * What the check picked up, as the coach's context. Unknown stays null: the coach only says "no one else
  * was talking" when the mic positively heard no other speech AND the camera positively saw no one.
  */
-function copingContext(audio: AudioState, vision: VisionState): { people_nearby: boolean | null; others_talking: boolean | null } {
+function copingContext(
+  audio: AudioState,
+  vision: VisionState,
+): { people_nearby: boolean | null; others_talking: boolean | null; noisy: boolean | null } {
   const a = audio.kind === 'done' ? audio.audio : null;
   const v = vision.kind === 'done' ? vision.vision : null;
   // Any speech that isn't the person's own counts, including a TV: better to never wrongly say "no one".
@@ -561,7 +565,7 @@ function copingContext(audio: AudioState, vision: VisionState): { people_nearby:
   const visionSure = !!v && v.confidence >= LOW_CONFIDENCE && v.models_agree;
   const people_nearby =
     personSeen || a?.source_label === 'person_nearby' ? true : visionSure && personSeen === false ? false : null;
-  return { people_nearby, others_talking };
+  return { people_nearby, others_talking, noisy: audio.kind === 'done' ? audio.noisy : null };
 }
 
 function hapticFor(a: AudioResult | null, c: ContextResult | null): HapticPattern {

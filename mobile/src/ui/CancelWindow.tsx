@@ -28,8 +28,8 @@ export function CancelWindow({
 }) {
   const [left, setLeft] = useState(CANCEL_WINDOW_SECONDS);
   const fired = useRef(false);
-  const progress = useRef(new Animated.Value(1)).current;
-  const beat = useRef(new Animated.Value(1)).current;
+  const progress = useState(() => new Animated.Value(1))[0];
+  const beat = useState(() => new Animated.Value(1))[0];
 
   useEffect(() => {
     const t = setInterval(() => setLeft((n) => n - 1), 1000);
