@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleProp, Text, View, ViewStyle } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, G, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 
@@ -75,10 +75,10 @@ export function VeraMark({
   animated?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const id = useRef(`vera-lens-${uid++}`).current;
+  const [id] = useState(() => `vera-lens-${uid++}`);
   const reduced = useReducedMotion();
-  const spin = useRef(new Animated.Value(0)).current;
-  const breathe = useRef(new Animated.Value(0)).current;
+  const spin = useState(() => new Animated.Value(0))[0];
+  const breathe = useState(() => new Animated.Value(0))[0];
   const live = animated && !reduced;
 
   useEffect(() => {

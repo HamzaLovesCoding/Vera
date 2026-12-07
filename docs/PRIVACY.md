@@ -10,7 +10,10 @@ Vera handles some of the most sensitive data a person has. This document says ex
 |---|---|---|---|
 | Check-in audio (15 s) | Phone memory → server memory → ML service | TLS in transit. **Never written to disk** on the phone or server. Discarded after analysis. | The ML service, briefly |
 | Check-in photo | Phone → server memory → ML service | TLS. Camera's temp file deleted right after reading. Never stored. | The ML service, briefly |
-| Quick log recording | Phone memory → server memory → ML service | TLS. Never stored. | The ML service, briefly |
+| Badge sound and photo (if a badge is connected; the photo only if turned on) | Badge RAM → phone memory (local Wi-Fi) → server memory → ML service | Badge-to-phone: **encrypted** (XChaCha20-Poly1305) on the local Wi-Fi with a key that only travels over bonded Bluetooth, plus a per-badge token. Phone-to-server: TLS. Never written to disk on the badge, phone or server | The ML service, briefly |
+| Voiceprint (only after "Teach Vera my voice") | Stored on server, sent with each check-in's audio | AES-256-GCM at rest. 192 numbers derived from the voice; the recording itself is never kept. **Biometric-derived data**: "Forget my voice" deletes it | The server; the ML service per request |
+| Coping coach model and "Did that help?" answers | Stored on server, sent to the ML service per suggestion | AES-256-GCM at rest. Numbers only, no text | The server; the ML service per request; clinicians see per-idea totals; the insights service only if analysis is on |
+| Quick log recording | **With speech to text on the phone set up:** stays in phone memory, turned into text there. **Otherwise:** phone memory → server memory → ML service | Never stored. TLS when sent | Nobody but the phone, or the ML service briefly |
 | Reflection text, saved check-in words | Stored on server | **End-to-end encrypted** (libsodium) on the phone before upload | The patient + clinicians they approved. **Not the server.** |
 | Ratings, categories, triggers, timestamps | Stored on server | TLS + **AES-256-GCM at rest** | The server; clinicians the patient approved; the insights service only if analysis is on |
 | Health metrics (sleep, HR, HRV, steps) | Stored on server only if sharing is on | TLS + AES-256-GCM at rest | Same as above |
@@ -36,16 +39,16 @@ Tests: `backend/tests/test_encryption.py` and `test_access_revoke.py` check, amo
 
 ### Where E2E encryption stops (read this before you describe it)
 
-**1. The ML tradeoff.** The ML models run on a server. To transcribe a reflection or extract its categories, the model has to see the audio or text. So:
+**1. The ML tradeoff, and what now runs on the phone.** Some models run on a server, and a model has to see what it analyses.
 
-- When a patient records a Quick log, the **audio and then the text pass through the server and the ML service in plaintext** (inside TLS). They're processed in memory and not stored or logged.
-- The *stored* copy is E2E encrypted. The *processing* is not.
-- A compromised or malicious server could capture that text while it's being processed. E2E protects the database and backups. It doesn't protect against the server operator at the moment of processing.
+- **Reflection details** (type, theme, triggers, risk flag) are worked out **on the phone** (D37). Typed reflections never leave it except encrypted.
+- **Quick log speech to text** runs **on the phone** once the person downloads the model (Settings → Speech to text on this phone, ~60 MB). Then the recording and its text never leave the phone except as the encrypted saved copy. Without the model, the recording goes to the server and ML service in plaintext (inside TLS), is turned into text in memory, and is discarded.
+- **Check-in sound and photos** still go to the ML service in plaintext (inside TLS): sound and object recognition don't run on the phone. A compromised server could capture them while they're processed. E2E protects the database and backups, not the server at processing time.
 
-Accurate: *"Reflections are end-to-end encrypted at rest. To turn speech into text, the recording is processed on our server and immediately discarded."*
-Not accurate: ~~"Vera can never see your reflections."~~
+Accurate: *"With on-phone speech to text set up, your reflections never leave your phone unencrypted, not even as a recording."* / *"Reflections are end-to-end encrypted. Vera's server can't read them."*
+Not accurate: ~~"Vera never sees anything you record."~~ (check-ins are analysed on the server) ~~"Every reflection stays on your phone."~~ (only with the model set up).
 
-What would fix it: on-device transcription and extraction (e.g. Whisper and a small model running on the phone). Then nothing would need to leave the phone in plaintext. It's the right direction for a real product, but it's a lot of work and drains the battery, so it isn't in the prototype.
+What would go further: running the check-in's sound and vision models on the phone too.
 
 **2. Structured data is not E2E encrypted.** Categories, ratings, triggers and health metrics are encrypted at rest with a key the *server* holds. That's deliberate: the clinician charts and the insights service need to compute over them. It protects a stolen database or backup, but not a compromised running server.
 
@@ -58,7 +61,12 @@ What would fix it: on-device transcription and extraction (e.g. Whisper and a sm
 ## Pattern analysis (the insights service)
 
 - **Off by default.** The patient turns it on in Settings → Pattern analysis.
-- When it's on, the backend sends the insights service only structured data: timestamps, ratings, categories, triggers, and health metrics if health sharing is also on. **Never text, never names, never contact details.** The ML service has no database access; it only gets what's in the request.
+- When it's on, the backend sends the insights service only structured data: timestamps, ratings, categories, triggers, which coping idea was suggested and how it was rated (with the hour and whether someone was nearby), and health metrics if health sharing is also on. **Never text, never names, never contact details.** The ML service has no database access; it only gets what's in the request.
+
+## The coping coach and the voiceprint
+
+- The ML service keeps no per-patient state. The coach's model and the voiceprint are stored by Vera, encrypted at rest, and sent with the calls that need them ([DECISIONS.md](DECISIONS.md) D30, D31). The ML contract requires the service not to keep them; Vera can't technically enforce that.
+- The coach only suggests ideas the patient's clinician has approved. Each change is in the patient's audit log.
 - Turning it off stops future analysis and deletes cached results.
 
 ## Apple Health
@@ -71,6 +79,7 @@ What would fix it: on-device transcription and extraction (e.g. Whisper and a sm
 - Check-in audio is held in an in-memory ring buffer on the phone (only while "Keep the last 15 seconds ready" is on and the app is open; iOS shows its orange mic dot) or captured for 15 seconds after the press. It's never written to a file.
 - The server receives audio and images as base64 inside a JSON body rather than a file upload. That's deliberate: multipart uploads can spill to a temporary file on disk, and JSON bodies stay in memory. Nothing is written to the database or logs.
 - iOS's camera API writes the photo to a temp file first; Vera deletes it as soon as it's read.
+- The badge keeps its last 15 s of sound in a RAM ring buffer and takes a photo only when asked. The phone fetches both over the local Wi-Fi at the press and passes them straight to the server; neither is written to the badge's SD card or the phone.
 - The ML service is required by the contract not to store or log media ([ML_CONTRACT.md](ML_CONTRACT.md)). That's a promise in the contract, not something Vera can technically enforce.
 
 ## Access control and audit
@@ -95,7 +104,7 @@ Not done yet (needed before real use): rate limiting on login, refresh tokens, 2
 
 ## "Delete all my data"
 
-Settings → Delete all my data asks twice, then calls `DELETE /me`, which deletes the user row. Every patient-owned table has `ON DELETE CASCADE`, so check-ins, journal entries, health data, key envelopes, trusted contact, invites, access grants, audit log and cached insights are removed in the same transaction. The phone then wipes its token, keys and preferences from the Keychain. `test_delete_all.py` checks that no row in any table mentions the user afterwards.
+Settings → Delete all my data asks twice, then calls `DELETE /me`, which deletes the user row. Every patient-owned table has `ON DELETE CASCADE`, so check-ins, journal entries, health data, key envelopes, trusted contact, invites, access grants, audit log, cached insights, the voiceprint and the coping coach's model are removed in the same transaction. The phone then wipes its token, keys and preferences from the Keychain. `test_delete_all.py` checks that no row in any table mentions the user afterwards.
 
 Not covered: database backups taken before deletion (a real deployment needs a backup-retention policy), and copies the clinician already read.
 

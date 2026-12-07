@@ -17,9 +17,15 @@ from statistics import mean
 from typing import Dict, List, Optional, Tuple
 
 from ml_client import (
+    COPING_STRATEGIES,
     AudioResult,
     BaselineFlag,
+    BreathingPlan,
     ContextResult,
+    CopingContext,
+    CopingModel,
+    CopingStat,
+    CopingSuggestion,
     DetectedObject,
     Insights,
     InsightsInput,
@@ -27,6 +33,7 @@ from ml_client import (
     ReflectionTranscript,
     TriggerCount,
     VisionResult,
+    VoiceEnrollment,
 )
 
 _rng = random.Random()
@@ -473,5 +480,71 @@ def get_insights(patient_id: str, data: InsightsInput) -> Insights:
         baseline_flags=flags,
         top_triggers=top,
         distress_change=change,
+        coping=_coping_stats(data),
         generated_at=datetime.now(timezone.utc),
     )
+
+
+_RATING_VALUE = {"helped": 1.0, "a_little": 0.5, "no": 0.0}
+
+
+def _coping_stats(data: InsightsInput) -> List[CopingStat]:
+    rows: Dict[str, List[float]] = {}
+    counts: Counter = Counter()
+    for c in data.coping:
+        counts[c.strategy] += 1
+        if c.rating:
+            rows.setdefault(c.strategy, []).append(_RATING_VALUE[c.rating])
+    return [
+        CopingStat(
+            strategy=sid,
+            suggested=n,
+            rated=len(rows.get(sid, [])),
+            help_rate=round(mean(rows[sid]), 2) if rows.get(sid) else None,
+        )
+        for sid, n in counts.most_common()
+    ]
+
+
+# ---- coping coach ------------------------------------------------------------
+# Same "when can this be used" rules as the real toolkit; a random pick instead of the learned model.
+
+_NEEDS = {"music": ["earbuds"], "reach_out": ["daytime"], "postpone": ["daytime"],
+          "check_reminder": ["no_one", "check_shown"]}
+
+
+def suggest_coping(model, approved, context: CopingContext) -> CopingSuggestion:
+    situation = {
+        "earbuds": bool(context.earbuds),
+        "daytime": 7 <= context.hour < 22,
+        "no_one": context.people_nearby is False and context.others_talking is False,
+        "check_shown": bool(context.check_shown),
+    }
+    pool = [s for s in COPING_STRATEGIES if approved is None or s in approved]
+    allowed = [s for s in pool if all(situation[n] for n in _NEEDS.get(s, []))]
+    m = dict(model) if model else {"mock": True, "counts": {}}
+    hour = context.hour
+    x = [1.0, float(5 <= hour < 12), float(18 <= hour < 23), float(hour >= 23 or hour < 5),
+         float(bool(context.at_home)), float(context.sleep_hours is not None and context.sleep_hours < 6),
+         float(bool(context.people_nearby)), float(bool(context.others_talking)), float(bool(context.noisy))]
+    strategy = _rng.choice(allowed) if allowed else None
+    return CopingSuggestion(
+        strategy=strategy,
+        propensity=round(1 / len(allowed), 3) if allowed else None,
+        x=x,
+        model=m,
+        breathing=BreathingPlan(inhale_ms=4000, exhale_ms=6000, cycles=6),
+    )
+
+
+def rate_coping(model, strategy: str, x, rating: str) -> CopingModel:
+    m = dict(model)
+    counts = dict(m.get("counts", {}))
+    counts[strategy] = counts.get(strategy, 0) + 1
+    m["counts"] = counts
+    return CopingModel(model=m)
+
+
+def enroll_voice(audio: bytes) -> VoiceEnrollment:
+    return VoiceEnrollment(voiceprint=[round(_rng.uniform(-0.1, 0.1), 4) for _ in range(192)], windows=4,
+                           consistency=0.82)

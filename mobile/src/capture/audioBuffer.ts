@@ -126,6 +126,38 @@ export function stopCapture(): Uint8Array | null {
   return wav(concat(chunks, n));
 }
 
+// The coach's own cut-off (reality_check/coach/context.py NOISY_RMS): RMS on a 0-1 scale.
+const NOISY_RMS = 0.05;
+
+/**
+ * Whether a 16-bit PCM WAV (the phone's own or the badge's) is loud enough to count as a noisy place.
+ * Null if the file isn't one this can read. Worked out here, so only the yes/no leaves the phone.
+ */
+export function isNoisy(wavBytes: Uint8Array): boolean | null {
+  const v = new DataView(wavBytes.buffer, wavBytes.byteOffset, wavBytes.byteLength);
+  const tag = (o: number) => String.fromCharCode(...wavBytes.subarray(o, o + 4));
+  if (wavBytes.length < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+  let bits = 0;
+  // The badge's WAV may carry extra chunks, so walk them instead of assuming a 44-byte header.
+  for (let o = 12; o + 8 <= wavBytes.length; ) {
+    const size = v.getUint32(o + 4, true);
+    if (tag(o) === 'fmt ') bits = v.getUint16(o + 22, true);
+    if (tag(o) === 'data') {
+      if (bits !== 16) return null;
+      const n = Math.floor(Math.min(size, wavBytes.length - o - 8) / 2);
+      if (!n) return null;
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        const s = v.getInt16(o + 8 + i * 2, true) / 32768;
+        sum += s * s;
+      }
+      return Math.sqrt(sum / n) >= NOISY_RMS;
+    }
+    o += 8 + size + (size % 2);
+  }
+  return null;
+}
+
 export function captureReachedLimit(): boolean {
   return captureSamples >= MAX_CAPTURE_SECONDS * TARGET_RATE;
 }

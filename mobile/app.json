@@ -13,7 +13,8 @@
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
-        }
+        },
+        "NSLocalNetworkUsageDescription": "Vera fetches the photo and the last 15 seconds of sound from your Vera badge over your Wi-Fi when you press it."
       }
     },
     "android": {

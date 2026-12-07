@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 
 from .config import settings
 from .db import Base, engine
-from .routers import access, auth, checkins, clinician, e2e, health, journal, safety
+from .routers import access, auth, checkins, clinician, coping, e2e, health, journal, safety, voice
 
 logging.basicConfig(level=logging.INFO)
 
@@ -51,7 +51,7 @@ def create_app() -> FastAPI:
     def health_check() -> dict:
         return {"ok": True, "mock_ml": settings.use_mock_ml, "twilio": settings.twilio_configured}
 
-    for r in (auth, e2e, checkins, journal, access, clinician, safety, health):
+    for r in (auth, e2e, checkins, journal, access, clinician, safety, health, coping, voice):
         app.include_router(r.router)
     return app
 

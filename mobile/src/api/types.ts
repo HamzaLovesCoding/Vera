@@ -76,9 +76,32 @@ export type CheckIn = {
   threat: string | null;
   vision_confident: boolean | null;
   grounding_completed: boolean;
+  breathing_completed?: boolean;
+  coping_strategy?: CopingStrategy | null;
+  coping_rating?: CopingRating | null;
   transcript: E2EBlob | null;
   is_synthetic: boolean;
 };
+
+/** The coach's toolkit (backend/ml_client.py COPING_STRATEGIES). Wording lives in copy/strings.ts. */
+export type CopingStrategy =
+  | 'breathe_more'
+  | 'hum'
+  | 'grounding'
+  | 'music'
+  | 'reach_out'
+  | 'postpone'
+  | 'check_reminder';
+export type CopingRating = 'helped' | 'a_little' | 'no';
+export type Breathing = { inhale_ms: number; exhale_ms: number; cycles: number };
+/** strategy is null when nothing in the toolkit fits right now. x and propensity go back with the rating. */
+export type CopingSuggestion = {
+  strategy: CopingStrategy | null;
+  x: number[];
+  propensity: number | null;
+  breathing: Breathing;
+};
+export type VoiceStatus = { enrolled: boolean; consistency?: number | null };
 
 export type Grant = {
   id: string;

@@ -9,12 +9,19 @@ export type Prefs = {
   alertViaServer: boolean;
   /** Which side of the header the 988 button sits on. Comparing both is a design choice still open. */
   crisisButtonSide: 'left' | 'right';
+  /** The badge takes one photo when pressed (needs a badge with a camera). Off until the user turns it on. */
+  badgePhoto: boolean;
   // Demo tools: only affect the mock ML (USE_MOCK_ML=true on the server).
   mockAudio: string | null;
   mockVision: string | null;
   mockReflection: string | null;
   shortCapture: boolean;
   simulatedPhoto: boolean;
+  /** Demo tools: a badge served from a laptop (badge_server.py with BADGE_FAKE=1), for simulators. */
+  pretendBadgeUrl: string | null;
+  pretendBadgeToken: string;
+  /** The key badge_server.py prints at start (64 hex characters); a real badge hands it over Bluetooth. */
+  pretendBadgeKey: string;
 };
 
 const DEFAULTS: Prefs = {
@@ -23,11 +30,15 @@ const DEFAULTS: Prefs = {
   showSimulator: true,
   alertViaServer: false,
   crisisButtonSide: 'right',
+  badgePhoto: false,
   mockAudio: null,
   mockVision: null,
   mockReflection: null,
   shortCapture: false,
   simulatedPhoto: false,
+  pretendBadgeUrl: null,
+  pretendBadgeToken: '',
+  pretendBadgeKey: '',
 };
 
 const KEY = 'vera.prefs';

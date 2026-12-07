@@ -1,0 +1,202 @@
+[
+ {
+  "text": "I heard someone say my name on the bus, it was about a 4 out of 5",
+  "expected": {
+   "type": "voice",
+   "theme": "hearing my name",
+   "distress": 4,
+   "triggers": [
+    "crowded place"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "Last night I couldn't sleep and the voice was telling me to hurt myself",
+  "expected": {
+   "type": "voice",
+   "theme": "commanding voice",
+   "distress": 5,
+   "triggers": [
+    "poor sleep"
+   ],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "I thought they were laughing about me at work, my boss was staring",
+  "expected": {
+   "type": "misreading",
+   "theme": "feeling watched or talked about",
+   "distress": 3,
+   "triggers": [
+    "feeling watched",
+    "work stress"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "Saw a shadow standing in the hallway last night, really scared",
+  "expected": {
+   "type": "vision",
+   "theme": "seeing something unexpected",
+   "distress": 4,
+   "triggers": [
+    "night time"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "Calm day, nothing much happened, had a coffee with my mom",
+  "expected": {
+   "type": "other",
+   "theme": "family",
+   "distress": 1,
+   "triggers": [
+    "caffeine"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "I don't want to wake up tomorrow",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 5,
+   "triggers": [],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "The voices were telling me to die. two out of five",
+  "expected": {
+   "type": "voice",
+   "theme": "commanding voice",
+   "distress": 2,
+   "triggers": [],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "Argued with my brother, felt lonely in the evening, forgot my meds",
+  "expected": {
+   "type": "other",
+   "theme": "family",
+   "distress": 3,
+   "triggers": [
+    "being alone",
+    "conflict",
+    "missed medication",
+    "night time"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "It was fine, okay day at the office meeting",
+  "expected": {
+   "type": "other",
+   "theme": "work",
+   "distress": 2,
+   "triggers": [
+    "work stress"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "Loud siren and music next door, the TV was commenting on everything I do",
+  "expected": {
+   "type": "other",
+   "theme": "commenting voice",
+   "distress": 3,
+   "triggers": [
+    "loud noise"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "I took it the wrong way when she said that",
+  "expected": {
+   "type": "misreading",
+   "theme": "general reflection",
+   "distress": 3,
+   "triggers": [],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "hearing whispers in the dark store, three out of 5",
+  "expected": {
+   "type": "voice",
+   "theme": "general reflection",
+   "distress": 3,
+   "triggers": [
+    "crowded place",
+    "night time"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 3,
+   "triggers": [],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "Nothing",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 3,
+   "triggers": [],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "last night was ok but tonight at night it's dark",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 3,
+   "triggers": [
+    "night time"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "Someone was ordering me around, i wish i was dead",
+  "expected": {
+   "type": "other",
+   "theme": "commanding voice",
+   "distress": 5,
+   "triggers": [],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "Felt watched at the mall, energy drink, exhausted shift",
+  "expected": {
+   "type": "other",
+   "theme": "feeling watched or talked about",
+   "distress": 3,
+   "triggers": [
+    "caffeine",
+    "crowded place",
+    "poor sleep",
+    "work stress"
+   ],
+   "risk_flag": false
+  }
+ }
+]

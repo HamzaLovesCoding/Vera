@@ -30,6 +30,7 @@ export default function Journal() {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [checkins, setCheckins] = useState<CheckIn[]>([]);
   const [error, setError] = useState(false);
+  const [loadedAt, setLoadedAt] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -37,6 +38,7 @@ export default function Journal() {
         .then(([e, c]) => {
           setEntries(e);
           setCheckins(c);
+          setLoadedAt(Date.now());
           setError(false);
         })
         .catch(() => setError(true));
@@ -52,7 +54,7 @@ export default function Journal() {
   }, [entries, checkins]);
 
   const beforeAfter = useMemo(() => {
-    const since = Date.now() - 30 * 86400_000;
+    const since = loadedAt - 30 * 86400_000;
     const rated = checkins.filter(
       (c) => c.distress_before && c.distress_after && new Date(c.created_at).getTime() >= since,
     );
@@ -63,14 +65,13 @@ export default function Journal() {
       after: avg(rated.map((c) => c.distress_after!)),
       n: rated.length,
     };
-  }, [checkins]);
+  }, [checkins, loadedAt]);
 
   const themes = useMemo(() => themeTrend(entries ?? []), [entries]);
 
   if (error) return <Screen><ErrorText>{S.networkError}</ErrorText></Screen>;
   if (!entries) return <Screen><Spinner /></Screen>;
 
-  let lastDay = '';
   return (
     <Screen>
       {user?.is_synthetic ? <SyntheticBanner /> : null}
@@ -109,10 +110,9 @@ export default function Journal() {
       </Card>
 
       {!items.length ? <Body muted>{S.journal.empty}</Body> : null}
-      {items.map((it) => {
-        const day = it.at.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-        const header = day !== lastDay ? <SectionLabel key={`h-${day}`}>{day}</SectionLabel> : null;
-        lastDay = day;
+      {items.map((it, i) => {
+        const day = dayLabel(it.at);
+        const header = i === 0 || dayLabel(items[i - 1].at) !== day ? <SectionLabel key={`h-${day}`}>{day}</SectionLabel> : null;
         const time = it.at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
         return (
           <View key={it.kind === 'entry' ? it.entry.id : it.checkin.id} style={{ gap: space.sm }}>
@@ -207,4 +207,8 @@ function Bar({ label, value, color }: { label: string; value: number; color: str
       </View>
     </View>
   );
+}
+
+function dayLabel(d: Date): string {
+  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 }

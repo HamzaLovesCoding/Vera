@@ -195,3 +195,31 @@ class InsightsCache(Base):
     )
     data: Mapped[dict] = mapped_column(EncryptedJSON)
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CopingProfile(Base):
+    """What the coping coach has learned about this patient, plus their clinician's approved strategies.
+    The ML service keeps nothing; this model is sent with each suggestion and rating."""
+
+    __tablename__ = "coping_profiles"
+
+    patient_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    # {"model": {...} | None, "approved": [strategy ids] | None (None = all)}
+    data: Mapped[dict] = mapped_column(EncryptedJSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class VoicePrint(Base):
+    """Numbers describing how the patient's voice sounds, so their own voice isn't counted as someone else's.
+    Made from a recording that is never stored. Deleted by "Forget my voice" and by deleting the account."""
+
+    __tablename__ = "voice_prints"
+
+    patient_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    # {"vector": [floats], "consistency": float}
+    data: Mapped[dict] = mapped_column(EncryptedJSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

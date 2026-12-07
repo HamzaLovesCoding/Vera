@@ -13,14 +13,35 @@ export const VERA_SERVICE = '7e5a0001-6c1f-4d6b-9a2e-5b8f3c1d0e01';
 export const BUTTON_EVENT_CHAR = '7e5a0002-6c1f-4d6b-9a2e-5b8f3c1d0e01';
 export const HAPTIC_CMD_CHAR = '7e5a0003-6c1f-4d6b-9a2e-5b8f3c1d0e01';
 export const STATUS_CHAR = '7e5a0004-6c1f-4d6b-9a2e-5b8f3c1d0e01';
+/** Where the badge serves its camera frame and last 15 s of sound over Wi-Fi ("http://<ip>:8001"). */
+export const MEDIA_URL_CHAR = '7e5a0007-6c1f-4d6b-9a2e-5b8f3c1d0e01';
+/** The token those requests need (X-Badge-Token). Encrypted read: only a bonded phone gets it. */
+export const MEDIA_TOKEN_CHAR = '7e5a0008-6c1f-4d6b-9a2e-5b8f3c1d0e01';
+/** 32 bytes that decrypt the media. Encrypted read, and never sent over Wi-Fi, so the token alone reveals nothing. */
+export const MEDIA_KEY_CHAR = '7e5a0009-6c1f-4d6b-9a2e-5b8f3c1d0e01';
+const BATTERY_SERVICE = '0000180f-0000-1000-8000-00805f9b34fb';
+const BATTERY_LEVEL_CHAR = '00002a19-0000-1000-8000-00805f9b34fb';
+
+/** Haptic Command forms beyond the six presets (see docs/BADGE_BLE_SPEC.md). */
+const HAPTIC_STOP = 0x00;
+const HAPTIC_BREATHE = 0xfe;
+
+export type BadgeInfo = {
+  firmware: string;
+  hasMic: boolean;
+  hasCamera: boolean;
+  charging: boolean;
+  battery: number | null;
+};
 
 type BleState = {
   status: 'idle' | 'scanning' | 'connecting' | 'connected' | 'unavailable';
   deviceName: string | null;
   found: { id: string; name: string }[];
+  info: BadgeInfo | null;
 };
 
-export const useBadgeBle = create<BleState>(() => ({ status: 'idle', deviceName: null, found: [] }));
+export const useBadgeBle = create<BleState>(() => ({ status: 'idle', deviceName: null, found: [], info: null }));
 
 let manager: BleManager | null = null;
 let device: Device | null = null;
@@ -66,6 +87,56 @@ export function parseButtonEvent(bytes: Uint8Array): { code: number; seq: number
   return { code: bytes[1], seq: bytes[2] | (bytes[3] << 8) };
 }
 
+/** Status payload: [version=1][firmware major][firmware minor][flags: bit0 mic, bit1 camera, bit2 charging] */
+export function parseStatus(bytes: Uint8Array): Omit<BadgeInfo, 'battery'> | null {
+  if (bytes.length < 4 || bytes[0] !== 1) return null;
+  return {
+    firmware: `${bytes[1]}.${bytes[2]}`,
+    hasMic: (bytes[3] & 1) !== 0,
+    hasCamera: (bytes[3] & 2) !== 0,
+    charging: (bytes[3] & 4) !== 0,
+  };
+}
+
+/** The URL and token are plain ASCII. */
+function ascii(bytes: Uint8Array): string {
+  let out = '';
+  for (const b of bytes) out += String.fromCharCode(b);
+  return out;
+}
+
+async function readChar(service: string, char: string): Promise<Uint8Array | null> {
+  if (!device) return null;
+  try {
+    const ch = await device.readCharacteristicForService(service, char);
+    return ch.value ? b64StandardDecode(ch.value) : null;
+  } catch {
+    return null; // an older badge without this characteristic
+  }
+}
+
+async function readInfo(): Promise<BadgeInfo | null> {
+  const status = await readChar(VERA_SERVICE, STATUS_CHAR);
+  const parsed = status ? parseStatus(status) : null;
+  if (!parsed) return null;
+  const battery = await readChar(BATTERY_SERVICE, BATTERY_LEVEL_CHAR);
+  return { ...parsed, battery: battery && battery.length ? battery[0] : null };
+}
+
+/** Where to fetch the badge's camera frame and sound, or null if this badge has none. */
+export async function readBadgeMedia(): Promise<{ url: string; token: string; key: Uint8Array | null } | null> {
+  const url = await readChar(VERA_SERVICE, MEDIA_URL_CHAR);
+  const href = url ? ascii(url) : '';
+  if (!/^http:\/\/[\w.-]+(:\d+)?$/.test(href)) return null; // only a LAN address the badge itself reports
+  const token = await readChar(VERA_SERVICE, MEDIA_TOKEN_CHAR);
+  const key = await readChar(VERA_SERVICE, MEDIA_KEY_CHAR);
+  return { url: href, token: token ? ascii(token) : '', key: key && key.length === 32 ? key : null };
+}
+
+export function badgeConnected(): boolean {
+  return device !== null;
+}
+
 export async function connectBadge(id: string, name: string) {
   await mgr().stopDeviceScan();
   useBadgeBle.setState({ status: 'connecting' });
@@ -84,12 +155,12 @@ export async function connectBadge(id: string, name: string) {
     device.onDisconnected(() => {
       buttonSub?.remove();
       device = null;
-      useBadgeBle.setState({ status: 'idle', deviceName: null });
+      useBadgeBle.setState({ status: 'idle', deviceName: null, info: null });
     });
-    useBadgeBle.setState({ status: 'connected', deviceName: name });
+    useBadgeBle.setState({ status: 'connected', deviceName: name, info: await readInfo() });
   } catch {
     device = null;
-    useBadgeBle.setState({ status: 'idle', deviceName: null });
+    useBadgeBle.setState({ status: 'idle', deviceName: null, info: null });
     throw new Error('connect_failed');
   }
 }
@@ -98,15 +169,25 @@ export async function disconnectBadge() {
   if (device) await mgr().cancelDeviceConnection(device.id);
 }
 
-export async function sendBadgeHaptic(patternId: number) {
+async function writeHaptic(bytes: number[]) {
   if (!device) return;
   try {
-    await device.writeCharacteristicWithoutResponseForService(
-      VERA_SERVICE,
-      HAPTIC_CMD_CHAR,
-      b64Standard(new Uint8Array([patternId])),
-    );
+    await device.writeCharacteristicWithoutResponseForService(VERA_SERVICE, HAPTIC_CMD_CHAR, b64Standard(new Uint8Array(bytes)));
   } catch {
     // Haptics on the badge are a nice-to-have; the phone vibrates too.
   }
+}
+
+export async function sendBadgeHaptic(patternId: number) {
+  await writeHaptic([patternId]);
+}
+
+/** Breathing guide on the badge motor: pulses while breathing in, still while breathing out. */
+export async function sendBadgeBreathing(inhaleMs: number, exhaleMs: number, cycles: number) {
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
+  await writeHaptic([HAPTIC_BREATHE, clamp(inhaleMs / 100, 20, 80), clamp(exhaleMs / 100, 20, 100), clamp(cycles, 1, 12)]);
+}
+
+export async function stopBadgeHaptic() {
+  await writeHaptic([HAPTIC_STOP]);
 }

@@ -126,6 +126,18 @@ export const S = {
     notFound: 'No badge found yet. Make sure it is switched on and close by.',
     btOff: 'Bluetooth is turned off.',
     showSimulator: 'Show the on-screen badge',
+    firmware: 'Firmware',
+    battery: 'Battery',
+    charging: 'Charging',
+    hasMic: 'Microphone',
+    hasCamera: 'Camera',
+    present: 'Yes',
+    absent: 'No',
+    photoToggle: 'Badge takes one photo when pressed',
+    photoToggleDetail:
+      'Instead of asking you to point your phone, the badge camera takes one photo at the press. It is described, then deleted. Off by default.',
+    soundFromBadge: 'Sound from your badge.',
+    photoFromBadge: 'Photo from your badge.',
   },
 
   distress: {
@@ -180,7 +192,12 @@ export const S = {
 
     // Wrap up
     groundingOffer: 'Try a short grounding exercise',
+    breathingOffer: 'Try slow breathing',
     groundingSkip: 'Not now',
+    helpedTitle: 'Did that help?',
+    helped: 'Yes',
+    helpedALittle: 'A little',
+    helpedNo: 'Not really',
     saveTranscript: 'Save the exact words to my journal',
     saveTranscriptDetail: 'Encrypted so only you, and clinicians you approve, can read it. Off by default.',
     finish: 'Finish check-in',
@@ -199,6 +216,81 @@ export const S = {
     user: 'your own voice',
     unknown: "Vera isn't sure",
   } as Record<string, string>,
+
+  /**
+   * The coping coach's toolkit. The ML service picks a strategy id; the words live here so they can be
+   * reviewed with everything else. A clinician turns each one on or off for their patient.
+   * Adapted from the BeST Center CBTp coping list the ML team built the toolkit on.
+   */
+  coping: {
+    heading: 'Something you could try',
+    tryIt: 'Try it',
+    notNow: 'Not now',
+    takeYourTime: 'Take your time with it. When you’re ready:',
+    strategies: {
+      breathe_more: { title: 'Slow breathing', body: 'Breathe slowly with Vera for about a minute.' },
+      hum: { title: 'Hum a song', body: 'Try humming a song you like for one minute.' },
+      grounding: { title: 'Grounding', body: 'Notice five things you can see and three things you can hear.' },
+      music: { title: 'Calming music', body: 'Put on a song that calms you, in your earbuds.' },
+      reach_out: { title: 'Reach out', body: 'Would it help to write to someone you trust?' },
+      postpone: {
+        title: 'Pick a later time',
+        body: 'Choose a time later today to give what you’re hearing your attention, and tell yourself: not now.',
+      },
+      check_reminder: {
+        title: 'What the check found',
+        body: 'The check didn’t pick up anyone else talking nearby. You can let this moment pass.',
+      },
+    } as Record<string, { title: string; body: string }>,
+    writeToDetail: 'Your messages app opens with nothing written. You choose what to say and tap Send.',
+    noContact: 'You haven’t chosen any trusted contacts yet.',
+  },
+
+  breathing: {
+    title: 'Slow breathing',
+    intro: 'Breathe in as the circle grows and out as it shrinks.',
+    inhale: 'Breathe in',
+    exhale: 'Breathe out',
+    onBadge: 'Your badge is buzzing along: a long buzz in, a short one out.',
+    left: (n: number) => (n === 1 ? '1 more breath' : `${n} more breaths`),
+    stop: 'Stop',
+    finished: 'Done. Notice how you feel now.',
+  },
+
+  transcription: {
+    title: 'Speech to text',
+    body: 'Vera can turn your Quick log recordings into text right here, so the recording never leaves your phone. Vera’s server only gets an encrypted copy of your words.',
+    size: 'It needs a one-time download of about 60 MB. Wi-Fi is best.',
+    download: 'Download (60 MB)',
+    downloading: (pct: number) => `Downloading… ${pct}%`,
+    ready: 'Set up. Quick log recordings are turned into text on this phone.',
+    missing: 'Not set up yet. Until it is, Quick log recordings go to Vera’s server to be turned into text, then deleted.',
+    failed: 'The download didn’t finish. Check your connection and try again.',
+    remove: 'Remove from this phone',
+    removeConfirm: 'Remove speech to text from this phone? Quick log will send recordings to Vera’s server again.',
+  },
+
+  voice: {
+    title: 'Teach Vera my voice',
+    body: 'Read the passage below out loud, in your normal voice, until the timer ends. Then, when the mic picks up your own voice, a check-in says so instead of counting it as someone else.',
+    passage:
+      'The morning was quiet. I made a cup of tea and sat by the window. A bus went past, then a bicycle. I watched the clouds move slowly over the roofs and thought about what I want to do today.',
+    start: 'Start reading',
+    reading: (s: number) => `Keep reading… ${s}`,
+    checking: 'Setting up your voice…',
+    enrolled: 'Vera knows your voice.',
+    notEnrolled: 'Vera doesn’t know your voice yet.',
+    lowConsistency: 'The recording was a bit noisy or had other voices. It may work less well. You can record again somewhere quiet.',
+    redo: 'Record again',
+    forget: 'Forget my voice',
+    forgetConfirm: 'Forget your voice? Vera will treat every voice the same again.',
+    forgotten: 'Vera has forgotten your voice.',
+    tooShort: 'That was too short. Try again and keep reading until the timer ends.',
+    unavailable: 'Vera couldn’t set up your voice right now. Try again later.',
+    noMic: 'The mic isn’t available, so Vera can’t learn your voice.',
+    privacy:
+      'Only a voiceprint (a list of numbers about how your voice sounds) is kept, encrypted. The recording is deleted straight away. Delete all my data removes it too.',
+  },
 
   grounding: {
     title: '5-4-3-2-1',
@@ -234,7 +326,10 @@ export const S = {
     recording: (s: number) => `Recording · ${s}s`,
     typeInstead: 'Type instead',
     transcribing: 'Turning your recording into text…',
-    audioNote: 'Your recording is sent to Vera’s processing service to turn it into text, then deleted. Only the text is kept, encrypted.',
+    transcribingHere: 'Turning your recording into text on this phone…',
+    audioNote:
+      'Your recording is sent to Vera’s processing service to turn it into text, then deleted. Only the text is kept, encrypted. To keep recordings on this phone, set up speech to text in Settings.',
+    audioNoteHere: 'Your recording stays on this phone. It’s turned into text here, then deleted. Only the text is kept, encrypted.',
     textLabel: 'Your reflection',
     textHint: 'You can change anything here before saving.',
     whereTitle: 'Did it seem to come from outside or inside your head?',
@@ -248,7 +343,6 @@ export const S = {
     noTriggers: 'None noted',
     saved: 'Saved to your journal.',
     transcribeFailed: "Vera couldn't turn the recording into text. You can type it instead.",
-    extractFailed: "Vera couldn't read the details right now. You can fill them in yourself.",
     tooLong: 'Recordings stop after 3 minutes.',
   },
 
@@ -352,8 +446,11 @@ export const S = {
       '2 pulses — speech picked up, source identified',
       '3 pulses — unclear, have a look at the screen',
       'Before texting or calling — 2 or 3 quick pulses to confirm',
+      'Slow breathing — a long buzz to breathe in, a short one to breathe out',
     ],
     badge: 'Badge',
+    voice: 'Teach Vera my voice',
+    transcription: 'Speech to text on this phone',
     demo: 'Demo tools',
     deleteAll: 'Delete all my data',
     deleteAllDetail:
@@ -393,12 +490,14 @@ export const S = {
       viewed: 'viewed',
       access_approved: 'was given access',
       access_revoked: 'had access removed',
+      changed: 'changed',
     } as Record<string, string>,
     resources: {
       summary: 'your trends',
       reflections: 'your reflections',
       insights: 'pattern flags',
       checkin_transcripts: 'saved check-in words',
+      toolkit: 'which coping ideas Vera can suggest',
       access: '',
     } as Record<string, string>,
   },
@@ -430,6 +529,12 @@ export const S = {
     shortCapture: 'Use 5-second listening when the buffer is off',
     simulatedPhoto: 'Send a placeholder photo when there’s no camera (simulator)',
     crisisSide: 'Where the 988 button sits',
+    pretendBadge: 'Pretend badge',
+    pretendBadgeHint:
+      'Simulators have no Bluetooth. Point this at a laptop running badge_server.py with BADGE_FAKE=1 to use its camera and mic as the badge. The key is the one it prints when it starts.',
+    pretendBadgeUrl: 'Address, like http://192.168.1.20:8001',
+    pretendBadgeToken: 'Badge token',
+    pretendBadgeKey: 'Badge key (64 characters)',
     left: 'Left',
     right: 'Right',
   },

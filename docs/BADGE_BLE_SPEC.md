@@ -32,6 +32,9 @@ Service **Vera Badge** `7e5a0001-6c1f-4d6b-9a2e-5b8f3c1d0e01`
 | Button Event | `7e5a0002-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Notify, Read | 8 bytes |
 | Haptic Command | `7e5a0003-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Write Without Response | 1 or 4 bytes |
 | Status | `7e5a0004-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Read, Notify | 4 bytes |
+| Media URL | `7e5a0007-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Read | ASCII, ≤ 64 bytes |
+| Media Token | `7e5a0008-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Read (**encrypted**) | ASCII, ≤ 64 bytes |
+| Media Key | `7e5a0009-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Read (**encrypted**) | 32 bytes |
 
 Also include the standard **Battery Service** `0x180F` with **Battery Level** `0x2A19` (uint8 %, Read + Notify).
 
@@ -68,6 +71,10 @@ Preset form (1 byte):
 
 Custom form (4 bytes): `0xFF, count, on_ms/10, off_ms/10`. Example `FF 02 0F 0F` = 2 pulses of 150 ms with 150 ms gaps. Clamp `count` to 1–5 and on/off to 30–800 ms.
 
+Breathing form (4 bytes): `0xFE, inhale/100 ms, exhale/100 ms, cycles`. A long buzz marks each in-breath and a short one each out-breath. Default `FE 28 3C 06` = 4 s in, 6 s out, 6 breaths (one minute). Clamp inhale to 2–8 s, exhale to 2–10 s, cycles to 1–12.
+
+Stop (1 byte): `0x00` stops whatever is playing. The phone sends it when the person leaves the breathing screen early.
+
 ### Status (read, notify)
 
 | Byte | Field |
@@ -76,6 +83,19 @@ Custom form (4 bytes): `0xFF, count, on_ms/10, off_ms/10`. Example `FF 02 0F 0F`
 | 1 | firmware major |
 | 2 | firmware minor |
 | 3 | flags: bit0 = has mic, bit1 = has camera, bit2 = charging |
+
+### Media URL, Media Token and Media Key (read)
+
+A badge with a camera or mic serves them on the local Wi-Fi, because Bluetooth is too slow for media (15 s of audio is ~480 KB). Media URL is where, e.g. `http://192.168.1.20:8001`; empty if the badge has no media. Media Token is the secret the phone sends as `X-Badge-Token`. It is **encrypted-read**, so only the bonded phone can read it and nobody types it in.
+
+Media Key (also encrypted-read) is 32 bytes that **encrypt both responses**. Each body is a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext (libsodium `crypto_aead_xchacha20poly1305_ietf`), with additional data `vera-badge|frame` or `vera-badge|room_audio`. The key never crosses the Wi-Fi, so someone who sniffs the token from a request still gets only ciphertext. The phone treats anything that doesn't decrypt as no media.
+
+| Route | Returns |
+|---|---|
+| `GET /room_audio` | The last 15 s as 16 kHz mono 16-bit WAV, from a RAM-only ring buffer (encrypted, as above) |
+| `GET /frame` | One JPEG from the camera, taken now |
+
+The phone fetches these at the moment of a single press (4 s timeout) and falls back to its own mic and camera if they don't arrive. The badge never writes audio or images to storage.
 
 ## Gesture timing (firmware)
 
@@ -103,13 +123,14 @@ on_tap_timer(): send_event(taps == 2 ? 0x02 : 0x01); taps = 0
 
 ## Hardware notes
 
-- ESP32-S3 or ESP32-C3 with NimBLE is the simplest path. A Raspberry Pi Zero 2 W works with BlueZ (`bluezero` or `bless` in Python) but uses far more power.
+- The current build is a **Raspberry Pi Zero 2 W** (camera, USB mic, one motor, UPS board). Its code, wiring and setup are in the ML team's repo: `badge/vera_ble.py`, `badge/badge_server.py`, `docs/HARDWARE.md`.
+- ESP32-S3 or ESP32-C3 with NimBLE would use far less power but can't run the camera and Wi-Fi media easily.
 - Button to GPIO with internal pull-up; vibration motor through a transistor or a DRV2605L haptic driver.
 - Test without the app using **nRF Connect** (iOS/Android): connect, enable notifications on Button Event, press the button, check the bytes.
 
-## v2 (optional): badge microphone
+## Superseded: audio over Bluetooth
 
-If the badge gets a mic, it can keep the rolling 15 s buffer itself so the phone doesn't need to listen.
+The badge mic now goes over Wi-Fi (Media URL above). The Bluetooth-only design below is kept for an ESP32 badge without Wi-Fi.
 
 - Audio Control `7e5a0005-…` (Write): `0x01` = send the last 15 s.
 - Audio Data `7e5a0006-…` (Notify): chunks of `[seq u16][last u8][pcm…]`, 16 kHz mono 16-bit PCM (or IMA-ADPCM to cut bandwidth 4×). Request the largest MTU the phone allows (iOS negotiates up to 185).

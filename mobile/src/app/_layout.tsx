@@ -18,6 +18,7 @@ import { onBadgeGesture } from '../badge/events';
 import { ListeningProvider } from '../capture/ListeningProvider';
 import { S } from '../copy/strings';
 import { ready } from '../crypto/e2e';
+import { refreshModelStatus } from '../journal/transcriber';
 import { usePrefs } from '../store/prefs';
 import { useSession } from '../store/session';
 import { Body, Screen } from '../ui/components';
@@ -28,8 +29,11 @@ import { colors, font, space, type } from '../ui/theme';
 function BadgeRouter() {
   const path = usePathname();
   const pathRef = useRef(path);
-  pathRef.current = path;
+  useEffect(() => {
+    pathRef.current = path;
+  }, [path]);
   useEffect(() => onBadgeGesture((g) => handleGesture(g, pathRef.current)), []);
+  useEffect(refreshModelStatus, []);
   return null;
 }
 
@@ -122,6 +126,8 @@ export default function RootLayout() {
             <Stack.Screen name="settings/audit" options={{ title: S.audit.title }} />
             <Stack.Screen name="settings/health" options={{ title: S.health.title }} />
             <Stack.Screen name="settings/badge" options={{ title: S.badge.connectTitle }} />
+            <Stack.Screen name="settings/voice" options={{ title: S.voice.title }} />
+            <Stack.Screen name="settings/transcription" options={{ title: S.transcription.title }} />
             <Stack.Screen name="settings/demo" options={{ title: S.demo.title }} />
           </Stack>
         </>

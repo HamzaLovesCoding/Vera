@@ -148,7 +148,7 @@ Sign in as `alex@demo.vera.test` / `vera-demo-patient` (or `jordan`, `sam`, `cas
 Before committing app changes, run:
 
 ```bash
-npm run typecheck && npm run check:copy
+npm run typecheck && npm run check:copy && npm run check:extract
 ```
 
 ### Demo accounts (synthetic)

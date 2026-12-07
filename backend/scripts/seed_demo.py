@@ -137,6 +137,37 @@ def _poisson(rng: random.Random, lam: float) -> int:
         k += 1
 
 
+# Coping ideas the coach suggested over the last 4 weeks (the coach is newer than the journal). Built-in
+# pattern for the dashboard's "What helped": slow breathing and humming help most, postponing least.
+COPING_HELP = {"breathe_more": 0.75, "hum": 0.7, "grounding": 0.55, "music": 0.5, "postpone": 0.3}
+
+
+def _coping_features(hour: int, people_nearby: bool, others_talking: bool) -> List[float]:
+    # Same order and time buckets as the ML service's coach (reality_check/coach/context.py).
+    bucket = "morning" if 5 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening" if 18 <= hour < 23 else "night"
+    return [1.0, float(bucket == "morning"), float(bucket == "evening"), float(bucket == "night"), 0.0, 0.0,
+            float(people_nearby), float(others_talking), 0.0]
+
+
+def _seed_coping(crng: random.Random, at: datetime, src: str) -> Dict:
+    hour = at.astimezone(LOCAL_TZ).hour
+    options = [k for k in COPING_HELP if k != "postpone" or 7 <= hour < 22]
+    strategy = crng.choice(options)
+    tried = crng.random() < 0.75
+    rating = None
+    if tried:
+        u, p = crng.random(), COPING_HELP[strategy]
+        rating = "helped" if u < p - 0.15 else "a_little" if u < p + 0.15 else "no"
+    return {
+        "strategy": strategy,
+        "x": _coping_features(hour, src == "person_nearby", src not in ("none", "user")),
+        "propensity": round(1 / len(options), 3),
+        "hour": hour,
+        "tried": tried,
+        "rating": rating,
+    }
+
+
 def _clamp(x: float) -> int:
     return max(1, min(5, int(round(x))))
 
@@ -183,6 +214,7 @@ def _make_user(db, email: str, name: str, role: str, password: str, persona: Dic
 
 def seed() -> None:
     rng = random.Random(20261126)
+    crng = random.Random(20261205)  # its own stream, so adding coping didn't move the other seeded patterns
     Base.metadata.create_all(engine)
     db = SessionLocal()
     _wipe_synthetic(db)
@@ -286,6 +318,9 @@ def seed() -> None:
                         "grounding_completed": rng.random() < 0.55,
                     },
                 )
+                if at >= now - timedelta(days=28):
+                    cp = _seed_coping(crng, at, src)
+                    c.data = {**c.data, "coping": cp, "breathing_completed": cp["tried"] and cp["strategy"] == "breathe_more"}
                 if src not in ("none", "unknown") and rng.random() < 0.15:
                     words = ml_mocks.analyze_audio({"tv": "tv", "person_nearby": "person_lunch", "next_room": "next_room", "phone_speaker": "phone_speaker", "user": "own_voice"}[src]).transcript
                     blob = e2e.encrypt_text(words, jk, patient.id, "checkin", 1)

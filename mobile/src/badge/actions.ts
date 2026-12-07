@@ -2,6 +2,8 @@ import { router } from 'expo-router';
 
 import { snapshotRolling } from '../capture/audioBuffer';
 import { vibrate } from '../feedback/haptics';
+import { usePrefs } from '../store/prefs';
+import { badgeMediaAvailable, type BadgeMedia, fetchBadgeMedia } from './badgeMedia';
 import type { BadgeGesture } from './events';
 
 /**
@@ -16,11 +18,24 @@ export function takePressSnapshot(): Uint8Array | null {
   return s;
 }
 
+/**
+ * When a badge is connected, its own 15 s of sound (and, if the user turned it on, one photo) are
+ * requested at the instant of the press too. The phone's snapshot stays as the fallback.
+ */
+let pressBadge: Promise<BadgeMedia | null> | null = null;
+
+export function takePressBadgeMedia(): Promise<BadgeMedia | null> | null {
+  const p = pressBadge;
+  pressBadge = null;
+  return p;
+}
+
 export function handleGesture(g: BadgeGesture, currentPath: string) {
   switch (g) {
     case 'single':
       if (currentPath === '/checkin') return;
       pressSnapshot = snapshotRolling();
+      pressBadge = badgeMediaAvailable() ? fetchBadgeMedia(usePrefs.getState().badgePhoto) : null;
       void vibrate('press');
       router.push('/checkin');
       return;

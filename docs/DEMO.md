@@ -18,6 +18,8 @@ A suggested run-through of the *software*, for whoever is presenting. It is not 
 5. Phone volume low, Do Not Disturb on, Read aloud off.
 6. Set 1–3 trusted contacts for Casey (Settings → Trusted contacts) using teammates' numbers. Double tap opens Messages with the text ready; don't tap Send unless you mean it. (On the simulator, Messages isn't available and you'll see "This phone can't send texts.")
 
+7. Optional, to show the badge's camera and mic from a simulator: on the laptop, in the ML team's repo, run `BADGE_FAKE=1 BADGE_TOKEN=demo python3 badge/badge_server.py`, then in Demo tools set **Pretend badge** to `http://<laptop IP>:8001` and the token to `demo`.
+
 All data shown is synthetic. Say so once, out loud, at the start.
 
 ---
@@ -36,15 +38,15 @@ All data shown is synthetic. Say so once, out loud, at the start.
    - **Exact words** in quotes, then the neutral reading: *"This was said to someone else, about lunch. No threat detected."*
    - **Around you:** scene description and the objects it found.
 5. Say the key line: *"It reports what the sensors detected. It never tells the person their experience isn't real. That came straight from the clinicians we talked to."*
-6. Tap **Try a short grounding exercise**, show the "5 things you can see" step using the objects the camera found, skip through.
-7. Rate after: **2**. Leave "Save the exact words" off. Finish.
+6. Under the results, Vera suggests **one coping idea** (only ones the clinician approved). Tap **Try it**. If it's slow breathing, the circle grows and shrinks (and the badge buzzes along); if it's grounding, show the "5 things you can see" step using the objects the camera found. Skip through.
+7. Rate after: **2**, and answer **Did that help?** "That answer teaches Vera which ideas help this person." Leave "Save the exact words" off. Finish.
 
 Optional 15 s variant: switch the sound result to `unclear` and show that Vera says **"Unclear"** instead of guessing.
 
 ## 1:30–2:15 · Quick log + safety (long press)
 1. **Hold** the badge for 2 seconds.
 2. Rate distress, tap **Start recording**, speak for a few seconds, **Stop**.
-3. Transcript appears. "The audio is deleted; only text is kept, encrypted on the phone."
+3. Transcript appears. With speech to text set up (Settings → Speech to text on this phone; download it before the demo), say: "That was turned into text on the phone. The recording never left it, and only an encrypted copy of the words goes to our server." Demo scenarios in Demo tools use the server's mock instead, so clear the Quick log scenario to show this.
 4. Tap **Continue**. With the `risk` scenario, the **support screen** opens immediately: calm, 988 call/text, text trusted contact. "No diagnosis, no alarm, just people to talk to. This is the only red in the app."
 5. Back to Vera.
 
@@ -62,6 +64,7 @@ Optional 15 s variant: switch the sound result to `unclear` and show that Vera s
    - **Flags to discuss**: "More logged episodes after short sleep" and "Shift toward \"commanding voice\" reflections" (patterns built into Alex's synthetic data).
    - Episodes per week with the sleep line, distress before vs after, triggers, themes.
    - **Show reflections**: "These are decrypted here in the browser with the clinician's key. The server only stores ciphertext."
+   - **What helped** and **Coping ideas Vera may suggest**: turn one idea off. "The clinician decides what Vera may suggest. The patient sees the change in their audit log."
 
 ## 3:30–4:00 · Control stays with the patient
 1. Phone (Casey): **Remove access**, confirm. It says it re-locked the journal with a new key.

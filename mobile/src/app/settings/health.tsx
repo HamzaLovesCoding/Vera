@@ -19,7 +19,6 @@ export default function Health() {
 
   useEffect(() => {
     if (enabled) api.get<HealthDay[]>('/health/daily').then(setDays).catch(() => {});
-    else setDays([]);
   }, [enabled]);
 
   async function sync() {
@@ -63,8 +62,8 @@ export default function Health() {
       {error ? <ErrorText>{error}</ErrorText> : null}
       {status ? <Body muted>{status}</Body> : null}
       {enabled ? <Button label={S.health.sync} onPress={sync} busy={busy} /> : null}
-      {days.length ? <Heading>{S.health.lastDays}</Heading> : null}
-      {days.slice(0, 7).map((d) => (
+      {enabled && days.length ? <Heading>{S.health.lastDays}</Heading> : null}
+      {(enabled ? days : []).slice(0, 7).map((d) => (
         <Card key={d.day}>
           <Body style={{ fontFamily: font.semibold }}>{d.day}</Body>
           <Body muted>

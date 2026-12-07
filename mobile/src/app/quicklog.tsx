@@ -1,12 +1,14 @@
 /**
  * Quick log (long press): voice reflection -> text -> extracted fields -> saved.
  *
- * The recording is held in memory, sent once for transcription, and dropped.
- * Only the text is kept, and it is encrypted on this phone before saving.
+ * The recording is held in memory and dropped once it's text. If speech to text is set up on this phone
+ * (journal/transcriber.ts), it never leaves the phone; otherwise it's sent once to be transcribed.
+ * The details (type, theme, triggers, risk flag) are always worked out here (journal/extract.ts), so the
+ * text only leaves the phone encrypted.
  * If extraction returns risk_flag=true, the calm support screen opens at once.
  */
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, View } from 'react-native';
 
 import { api } from '../api/client';
@@ -15,6 +17,9 @@ import { captureReachedLimit, startCapture, stopCapture, useAudio } from '../cap
 import { S } from '../copy/strings';
 import { b64Standard } from '../crypto/e2e';
 import { encryptForSave } from '../crypto/keys';
+import { extractOnDevice } from '../journal/extract';
+import { onDeviceReady, transcribeOnDevice } from '../journal/transcriber';
+import { usePrefs } from '../store/prefs';
 import {
   Body,
   Button,
@@ -35,7 +40,7 @@ import {
 import { VeraMark } from '../ui/Logo';
 import { colors, space } from '../ui/theme';
 
-type Phase = 'rate' | 'record' | 'transcribing' | 'edit' | 'analysing' | 'review' | 'saved';
+type Phase = 'rate' | 'record' | 'transcribing' | 'edit' | 'review' | 'saved';
 
 export default function QuickLog() {
   const [phase, setPhase] = useState<Phase>('rate');
@@ -46,6 +51,8 @@ export default function QuickLog() {
   const [mlFields, setMlFields] = useState<Extraction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Demo scenarios go through the mock ML, so a scripted reflection still works without speaking.
+  const [here] = useState(() => onDeviceReady() && !usePrefs.getState().mockReflection);
   const capturing = useAudio((a) => a.captureActive);
   const seconds = useAudio((a) => Math.floor(a.captureSeconds));
 
@@ -65,12 +72,17 @@ export default function QuickLog() {
     }
     setPhase('transcribing');
     try {
-      const r = await api.post<{ text: string }>(
-        '/journal/transcribe',
-        { audio_b64: b64Standard(wav), audio_mime: 'audio/wav' },
-        { mock: 'reflection' },
-      );
-      setText(r.text);
+      if (here) {
+        // Never falls back to the server: the person chose to keep recordings on the phone.
+        setText(await transcribeOnDevice(wav));
+      } else {
+        const r = await api.post<{ text: string }>(
+          '/journal/transcribe',
+          { audio_b64: b64Standard(wav), audio_mime: 'audio/wav' },
+          { mock: 'reflection' },
+        );
+        setText(r.text);
+      }
     } catch {
       setError(S.quicklog.transcribeFailed);
     }
@@ -78,7 +90,6 @@ export default function QuickLog() {
   }
 
   async function analyse() {
-    setPhase('analysing');
     setError(null);
     const base: EntryFields = {
       type: 'other',
@@ -89,20 +100,15 @@ export default function QuickLog() {
       perceived_location: (where as EntryFields['perceived_location']) ?? null,
       extracted_by: 'user',
     };
-    try {
-      const ex = await api.post<Extraction>('/journal/extract', { text });
-      setMlFields(ex);
-      const f: EntryFields = { ...base, ...ex, distress: distress ?? ex.distress, extracted_by: 'ml' };
-      setFields(f);
-      if (ex.risk_flag) {
-        // Save right away so nothing is lost, then show support. Never diagnose.
-        await save(f);
-        router.push('/support');
-        return;
-      }
-    } catch {
-      setError(S.quicklog.extractFailed);
-      setFields(base);
+    const ex = extractOnDevice(text);
+    setMlFields(ex);
+    const f: EntryFields = { ...base, ...ex, distress: distress ?? ex.distress, extracted_by: 'ml' };
+    setFields(f);
+    if (ex.risk_flag) {
+      // Save right away so nothing is lost, then show support. Never diagnose.
+      await save(f);
+      router.push('/support');
+      return;
     }
     setPhase('review');
   }
@@ -159,16 +165,16 @@ export default function QuickLog() {
         ) : (
           <Button big icon="mic" label={S.quicklog.record} onPress={startCapture} />
         )}
-        <Body muted>{S.quicklog.audioNote}</Body>
+        <Body muted>{here ? S.quicklog.audioNoteHere : S.quicklog.audioNote}</Body>
         {!capturing ? <Button variant="secondary" label={S.quicklog.typeInstead} onPress={() => setPhase('edit')} /> : null}
       </Screen>
     );
   }
 
-  if (phase === 'transcribing' || phase === 'analysing') {
+  if (phase === 'transcribing') {
     return (
       <Screen>
-        <Spinner label={phase === 'transcribing' ? S.quicklog.transcribing : S.quicklog.analysing} />
+        <Spinner label={here ? S.quicklog.transcribingHere : S.quicklog.transcribing} />
       </Screen>
     );
   }
@@ -229,7 +235,7 @@ export default function QuickLog() {
 }
 
 function RecordingPulse() {
-  const v = useRef(new Animated.Value(0)).current;
+  const v = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     const loop = Animated.loop(Animated.timing(v, { toValue: 1, duration: 1600, useNativeDriver: true }));
     loop.start();

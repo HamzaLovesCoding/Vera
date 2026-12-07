@@ -20,10 +20,10 @@ The backend side lives in **`backend/ml_client.py`**. Its pydantic models are th
 | Timeout | Backend waits `ML_TIMEOUT_SECONDS` (default 20) |
 | Errors | Any non-200, timeout or schema mismatch = "unavailable". No partial results. |
 | Confidence | Always 0.0–1.0 |
-| Storage | **Do not store or log** audio, images, transcripts or text. Process, respond, discard. |
+| Storage | **Do not store or log** audio, images, transcripts or text. Process, respond, discard. Per-patient state (the coping coach's model, the voiceprint) is kept by Vera, encrypted, and sent with each call that needs it; the service returns any update and keeps nothing. |
 | Language | Free-text fields are shown to patients. Describe what was detected; never judge whether an experience was real, never diagnose. See [LANGUAGE.md](LANGUAGE.md). The backend replaces any text that fails the check, but please don't rely on that. |
 
-Audio arrives as 16 kHz mono 16-bit PCM WAV (`audio/wav`) from the phone. The badge may later send other formats; always read `mime_type`.
+Audio arrives as 16 kHz mono 16-bit PCM WAV (`audio/wav`), from the phone or, when one is connected, the badge's own microphone (the phone fetches it over Wi-Fi and forwards it unchanged). Always read `mime_type`.
 
 ---
 
@@ -33,8 +33,9 @@ The last ~15 seconds of audio around the user during a check-in.
 
 Request
 ```json
-{ "audio_b64": "UklGRi...", "mime_type": "audio/wav" }
+{ "audio_b64": "UklGRi...", "mime_type": "audio/wav", "voiceprint": [0.031, -0.112, "…192 numbers"] }
 ```
+`voiceprint` is only present when the patient did "Teach Vera my voice" (see `enroll_voice`). Use it to set `own_voice`; never store it.
 
 Response
 ```json
@@ -125,6 +126,8 @@ Response
 
 Structured fields from a reflection's text (the user may have edited the transcript first).
 
+> The app now runs a copy of these rules on the phone so the text never leaves it unencrypted (DECISIONS.md D37), and no longer calls this endpoint. It stays in the contract for the backend route and tests. Rule changes need the same change in `mobile/src/journal/extract.ts`.
+
 Request
 ```json
 { "text": "At work two people were laughing near the printer and I was sure it was about me..." }
@@ -169,11 +172,14 @@ Request
     ],
     "health": [
       { "day": "2026-11-20", "sleep_hours": 5.2, "resting_hr": 69, "hrv_ms": 38, "steps": 4200 }
+    ],
+    "coping": [
+      { "at": "2026-11-20T21:05:00Z", "strategy": "hum", "rating": "a_little", "hour": 21, "people_nearby": false }
     ]
   }
 }
 ```
-`health` is empty unless the patient also turned on health sharing. Any health field can be `null`.
+`health` is empty unless the patient also turned on health sharing. Any health field can be `null`. `coping` has one item per coping idea the coach suggested at a check-in; `rating` is `null` if the patient didn't try it or didn't answer.
 
 Response
 ```json
@@ -184,6 +190,7 @@ Response
   ],
   "top_triggers": [{ "trigger": "poor sleep", "count": 32 }],
   "distress_change": -1.2,
+  "coping": [{ "strategy": "hum", "suggested": 9, "rated": 6, "help_rate": 0.67 }],
   "generated_at": "2026-11-26T20:21:47Z"
 }
 ```
@@ -193,7 +200,63 @@ Response
 | `baseline_flags` | Conversation prompts, phrased as observations about the data. Not diagnoses, not risk scores. Expected to include theme shifts when one theme's share grows clearly, e.g. `Shift toward "commanding voice" reflections` (the mock flags a theme whose share of the last 3 weeks rose by 15+ points). |
 | `top_triggers` | Most common first |
 | `distress_change` | Mean of (after − before) across rated check-ins. Negative = distress went down. `null` if none. |
+| `coping` | Optional. Per strategy: times suggested, times rated, and the mean rating (helped 1, a little 0.5, no 0), `null` if never rated. Shown on the dashboard as "What helped". Situation patterns ("humming helped more in the evening") go in `baseline_flags`. |
 | `generated_at` | ISO 8601 |
+
+## 7. `POST /v1/suggest_coping`
+
+After a check-in's results, pick **one** coping idea from the patient's approved list. A contextual bandit that learns per patient from "Did that help?".
+
+The service keeps no state: `model` is the patient's model from the last call (`null` the first time). Vera stores it encrypted and sends it back.
+
+Request
+```json
+{
+  "model": null,
+  "approved": ["breathe_more", "hum", "grounding"],
+  "context": { "hour": 21, "at_home": null, "sleep_hours": 5.5, "people_nearby": false, "others_talking": false,
+               "noisy": null, "earbuds": true, "check_shown": true }
+}
+```
+`approved: null` means every strategy is approved. Unknown context values are `null`, never guessed.
+
+Response
+```json
+{ "strategy": "hum", "propensity": 0.412, "x": [1, 0, 1, 0, 0, 1, 0, 0, 0], "model": { "…": "…" },
+  "breathing": { "inhale_ms": 4000, "exhale_ms": 6000, "cycles": 6 } }
+```
+
+| Field | Notes |
+|---|---|
+| `strategy` | One of `breathe_more`, `hum`, `grounding`, `music`, `reach_out`, `postpone`, `check_reminder`, or `null` when nothing approved fits right now. The app has the wording for each id; an unknown id is treated as `null`. |
+| `propensity` | Probability the policy picked this strategy. Kept for off-policy evaluation. |
+| `x` | The feature vector the choice was made on. Sent back unchanged with the rating. |
+| `model` | The patient's updated model. Vera saves it. |
+| `breathing` | The paced-breathing rhythm for the screen and the badge motor. |
+
+When a strategy can be used: `music` needs `earbuds: true`; `reach_out` and `postpone` only 7:00–22:00; `check_reminder` only when `people_nearby` **and** `others_talking` are both `false` (unknown doesn't count).
+
+## 8. `POST /v1/rate_coping`
+
+The patient's answer to "Did that help?".
+
+Request
+```json
+{ "model": { "…": "…" }, "strategy": "hum", "x": [1, 0, 1, 0, 0, 1, 0, 0, 0], "rating": "helped" }
+```
+`rating` is `helped`, `a_little` or `no`. Response: `{ "model": { … } }`, which Vera saves. 422 if the strategy isn't in the model or `x` has the wrong length.
+
+## 9. `POST /v1/enroll_voice`
+
+"Teach Vera my voice": about 12 s of the patient reading aloud becomes a voiceprint.
+
+Request: `{ "audio_b64": "UklGRi...", "mime_type": "audio/wav" }`
+
+Response
+```json
+{ "voiceprint": [0.031, -0.112, "…192 numbers"], "windows": 4, "consistency": 0.78 }
+```
+422 if there are under 8 s of audio. `consistency` is the lowest agreement between 3-second windows; low values usually mean noise or another voice, and the app suggests recording again. The service must not keep the audio or the voiceprint.
 
 ---
 
