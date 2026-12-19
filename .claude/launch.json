@@ -11,6 +11,15 @@
       "port": 8000
     },
     {
+      "name": "backend-mock-ml",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && USE_MOCK_ML=true exec .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000"
+      ],
+      "port": 8000
+    },
+    {
       "name": "dashboard",
       "runtimeExecutable": "bash",
       "runtimeArgs": [

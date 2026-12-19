@@ -32,6 +32,10 @@ from app.models import AccessGrant, AuditEvent, CheckIn, HealthDaily, JournalEnt
 from app.security import hash_password
 
 DAYS = 60
+# Picked from a search so each persona's built-in pattern shows in both the mock and the real insights service
+# (and short sleep only for Alex). With ~60 days of data the real service's stricter test catches Alex's sleep
+# pattern in only about two thirds of seeds, so changing this or the personas means re-checking the flags.
+PERSONA_SEED = "v45"
 # Seeded times are in this computer's timezone so "9 pm" looks like 9 pm in the demo.
 LOCAL_TZ = datetime.now().astimezone().tzinfo
 CLINICIAN = {"email": "clinician@demo.vera.test", "name": "Dr. Riley Morgan (synthetic)", "password": "vera-demo-clinician"}
@@ -40,10 +44,13 @@ PATIENT_PASSWORD = "vera-demo-patient"
 PERSONAS: List[Dict] = [
     {
         "key": "alex", "name": "Alex (synthetic)", "analysis": True, "health": True, "connect": True,
-        "rate": 0.55, "short_sleep_boost": 2.6, "sleep": (6.5, 1.4), "hours": (9, 23),
+        "rate": 0.3, "short_sleep_boost": 5.0, "sleep": (6.5, 1.4), "hours": (9, 23),
         "types": {"voice": 0.55, "misreading": 0.2, "vision": 0.15, "other": 0.1},
         "where": {"outside": 0.7, "inside": 0.2, "unsure": 0.1},
         "triggers": ["bus", "crowd", "alone", "coffee"], "checkin_rate": 0.75, "relief": 1.1, "trend": 0.0, "spike": False,
+        # The real insights service counts any day with a reflection or check-in as an episode day, so the
+        # short-sleep pattern only shows if ordinary days are mostly quiet, check-ins included.
+        "quiet_checkin_rate": 0.15,
         "command_shift": True,
     },
     {
@@ -213,7 +220,6 @@ def _make_user(db, email: str, name: str, role: str, password: str, persona: Dic
 
 
 def seed() -> None:
-    rng = random.Random(20261126)
     crng = random.Random(20261205)  # its own stream, so adding coping didn't move the other seeded patterns
     Base.metadata.create_all(engine)
     db = SessionLocal()
@@ -224,6 +230,8 @@ def seed() -> None:
     now = datetime.now(timezone.utc)
 
     for persona in PERSONAS:
+        # One stream per persona, so tuning one persona's numbers doesn't reshuffle the others' patterns.
+        rng = random.Random(f"{PERSONA_SEED}-{persona['key']}")
         email = f"{persona['key']}@demo.vera.test"
         patient, ident = _make_user(db, email, persona["name"], "patient", PATIENT_PASSWORD, persona)
         jk = e2e.new_journal_key()
@@ -296,7 +304,8 @@ def seed() -> None:
                     )
                 )
 
-            if rng.random() < min(0.95, persona["checkin_rate"] * (1 + 0.3 * n)):
+            checkin_p = persona.get("quiet_checkin_rate", persona["checkin_rate"]) if n == 0 else persona["checkin_rate"] * (1 + 0.3 * n)
+            if rng.random() < min(0.95, checkin_p):
                 before = _clamp(rng.gauss(3.3 + (0.5 if short else 0), 0.9))
                 after = _clamp(before - max(0.0, rng.gauss(persona["relief"], 0.7)))
                 src = rng.choice(CHECKIN_SOURCES)
