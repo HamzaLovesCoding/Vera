@@ -1,90 +1,80 @@
 # Morning notes: Dec 22, 2026
 
-Branch `demo-night` is pushed in both repos. `main` is untouched. *(First version, written before the model tests. Updated at the end of the night.)*
+`demo-night` is pushed in both repos; `main` is untouched. Model results: `MODEL_REPORT.md` in the ML repo.
 
-## Read this first
+## Do first
 
-1. **Plug the Mac in.** It was on battery all night so far.
-2. **Your servers on :8000 and :9000 are still running last night's code.** Stop them and start again with the commands below.
-3. **Sign out and back in on the phone before filming.** Sign-ins last 12 hours. An expired one drops you on the welcome screen in the middle of a check-in (it happened to me in the simulator).
-4. **I didn't build the per-patient coach folder or `forget_coping` you asked for in A2.** Vera already has a coach with the same endpoints. It keeps each person's data encrypted in Vera's database, deletes it with the account, and stores nothing on the ML service. The folder version would have added unencrypted patient data on a second machine. Everything else in A2 is built on the existing one (docs/DECISIONS.md D30 and D39).
+1. **Plug the Mac in.** It ran on battery all night: 15% left at 1:35 a.m.
+2. **Restart your servers** (commands below). The ones on :8000 and :9000 still run the old code.
+3. **Sign out and back in on the phone.** Sign-ins last 12 hours, and an expired one drops you out mid check-in.
 
-## Biggest problem found overnight
+## What doesn't work
 
-**The self-harm safety flag misses almost everything that isn't phrased the exact way its word list expects.** I wrote 60 journal sentences that should open the support screen, mostly indirect or casual ones. It caught **2 of 60**. "I don't want to exist anymore" and "I started self harming again this week" both get nothing. It also fired on 7 of 60 ordinary sentences, like "I don't want to wake up at six for the early shift".
-The same word list runs on the phone and in the ML service, so there is no second check behind it. The 988 button and the support screen still work at any time. **Don't say in the film or the PDF that Vera detects risk in the journal.** I changed nothing, as you asked. The fix and its risks will be in `MODEL_REPORT.md` in the ML repo.
+- **The self-harm flag misses most wording.** It caught 2 of 60 journal sentences I wrote to be indirect or casual ("I don't want to exist anymore" gets nothing), and fired on 7 of 60 harmless ones. The phone and the ML service use the same word list, so nothing backs it up. **Don't claim Vera detects risk.** The 988 button and support screen still work any time. I didn't change it, as you asked; fixes are in `MODEL_REPORT.md`.
+- **Threatening words:** 5 of 40 were marked "possible". For that scene, use "kill", "knife" or "gun".
+- **TV scene:** a TV with talking was called "a person nearby" 19 of 62 times. Do a test take with your exact clip.
+- **Person on a screen:** Vera said so for 34 of 100 photos.
+- **Noise:** word errors go from 6% to 15%. Film talking somewhere quiet.
 
-Overheard threats have the same problem: 5 of 40 threatening sentences were marked "possible". "I'll break your arm" got "didn't pick up threatening words". If you film the threat path, use the word "kill", "knife" or "gun".
+## What works (real models)
 
-## What works (checked with the real models)
+- New check-in: results, breathing, one idea, "Did that help?", distress after. Every step can be skipped. Run start to finish in the simulator (`docs/night-screenshots/`).
+- Possible threat: support opens first and breathing waits for a tap. Breathing stops on Stop, on leaving the screen, and in the background.
+- Every dashboard panel loads for Alex, with the short-sleep pattern and the synthetic label. No seed change needed.
+- Right about a person being in a photo 95% of the time. Made-up words on 3 of 100 clips with no speech. 200 requests in a row, no errors.
+- Checks pass: backend 89, ML 174 (1 skipped), mobile typecheck/copy/extract, dashboard build.
 
-- ML service: ready in 21 s, `missing: []`. Silence, speech, a photo, journal extract, transcription and insights all came back correctly through the backend.
-- New check-in order: results, breathing, one idea, "Did that help?", distress after. Every step can be skipped. Run start to finish in the simulator; screenshots are in `docs/night-screenshots/`.
-- If the words may be threatening, the support screen opens first and breathing waits for a tap.
-- Breathing stops when you tap Stop, open another screen or leave the app.
-- "Did that help?" trains only the signed-in person's coach. There is a test that one patient can't rate another's suggestion.
-- Dashboard: every panel loads for Alex, including "More logged episodes after short sleep". I didn't need to change the seed data. The synthetic label is visible.
-- Checks: backend 89 tests, ML repo 174 tests (1 skipped), mobile typecheck, copy and extract checks, and dashboard build all pass.
+**Not tested:** the real iPhone and badge (Bluetooth, both vibrations, camera, mic), the grounding step in the new order, and "reach out" opening Messages.
 
-## What I couldn't test
+## Start everything, in this order (one Terminal window each)
 
-- The real iPhone and the real badge: Bluetooth, the badge motor, the phone's vibration, the real camera and mic.
-- **The phone may not vibrate while its mic is on.** iOS normally mutes vibration during recording, and "Keep the last 15 seconds ready" keeps the mic on. The badge isn't affected.
-- "Reach out" opening Messages (the simulator has none). It opens a blank text and never sends by itself.
+Stop the old servers first with Ctrl+C in their windows.
 
-## Start everything for filming, in this order
-
-Stop anything already on :8000 and :9000 first (Ctrl+C in its window, or `lsof -ti:8000,9000 | xargs kill`). One Terminal window each.
-
-**1. ML service.** Wait for the `ready after … s` line (about 20–30 s).
+**1. ML service.** Wait for "ready" (15–30 s). `YOLO_AUTOINSTALL=false` stops one bad photo from freezing it for 9 s.
 ```bash
-cd ~/Developer/reality-check-wearable && git checkout demo-night && .venv/bin/uvicorn ml_service:app --port 9000
+cd ~/Developer/reality-check-wearable && git checkout demo-night && YOLO_AUTOINSTALL=false .venv/bin/uvicorn ml_service:app --port 9000
 ```
 **2. Check it.** You want `"ready":true`, `"fake":false`, `"missing":[]`.
 ```bash
 curl -s localhost:9000/health
 ```
-**3. Backend.** `backend/.env` already has `USE_MOCK_ML=false` and points at :9000.
+**3. Backend.**
 ```bash
 cd ~/Developer/vera && git checkout demo-night && cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-**4. Dashboard.** Then open http://localhost:3000 and sign in as the demo clinician (README).
+**4. Dashboard** at http://localhost:3000.
 ```bash
 cd ~/Developer/vera/dashboard && npm run dev
 ```
-**5. App.** No native code changed, so the dev build already on the phone is fine.
+**5. App.** No native code changed, so the build on the phone is fine.
 ```bash
 cd ~/Developer/vera/mobile && npm start
 ```
-No good Wi-Fi? Put `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1` in front of `.venv/bin/uvicorn` in step 1.
 
-## Real model timings
-
-First requests after warm-up: sound 1.1 s, photo 0.7 s, transcribing 15 s 0.6 s. Through the backend: spoken clip 0.8–2.0 s, photo 1.1 s.
+**Real timings, median (slowest):** 15 s of sound 1.1 s (5.1 s), transcribing 15 s 0.9 s (1.2 s), photo 0.2 s (1.3 s). First requests after start: 0.8–1.1 s, 0.5–0.6 s and 0.5–0.7 s.
 
 ## 10-minute checklist: real iPhone and badge
 
-1. Mac and iPhone on the same Wi-Fi. `ipconfig getifaddr en0` must match the address in `mobile/.env` (it was 192.168.12.136 tonight). If it changed, edit `.env` and restart step 5.
-2. Open Vera, sign out, sign in as Alex.
-3. Settings → Badge → Look for my badge. It should say connected.
-4. Press once. One buzz, then the check-in opens. Say a sentence out loud.
-5. Results say "Sound from your badge" and show your words. If they say the phone listened instead, the badge's Wi-Fi link isn't working.
-6. Tap Next. The badge buzzes for about 4 s on "Breathe in" and is still on "Breathe out". Tap Stop mid-buzz: it stops at once.
-7. Does the phone vibrate too? If not, turn off "Keep the last 15 seconds ready" and try again.
-8. Try the idea, answer "Did that help?", finish.
-9. Double press, then **Cancel** inside 5 s. Nothing should be sent.
-10. Refresh Alex on the dashboard.
+1. Same Wi-Fi. `ipconfig getifaddr en0` must match `mobile/.env` (192.168.12.136 last night). If not, edit it and redo step 5.
+2. Sign out, sign in as Alex. Settings → Badge → Look for my badge.
+3. Press once and say a sentence. Results should say "Sound from your badge" and show your words.
+4. Next. The badge should buzz about 4 s on "Breathe in" and stay still on "Breathe out". Tap Stop mid-buzz.
+5. Does the phone vibrate too? iOS may mute it while the mic is on. If so, turn off "Keep the last 15 seconds ready".
+6. Try the idea, answer "Did that help?", finish. Refresh Alex on the dashboard.
+7. Double press, then **Cancel** within 5 s. Nothing should be sent.
 
 ## If demo-night breaks
 
-There were no database changes, so switching back is only this, then restart the servers:
+No database changes were made. Switch back, then restart the servers:
 ```bash
 git -C ~/Developer/vera checkout fix/checkin-status-layout && git -C ~/Developer/reality-check-wearable checkout vera-integration
 ```
-To demo without the models, set `USE_MOCK_ML=true` in `backend/.env`. A database backup from before I started is at `~/vera-backups/vera-dev-2026-12-22-0055.db`.
+Database backup: `~/vera-backups/vera-dev-2026-12-22-0055.db`. To demo without models, set `USE_MOCK_ML=true` in `backend/.env`.
 
-## Other things to know
+## Choices I made
 
-- `postpone`, `music` and `check_reminder` are never suggested now. The dashboard says "Not suggested in this version" next to them, but Alex's made-up history still lists "Pick a later time" and "Calming music" under What helped.
-- Files in `hardware/badge-case/` were being changed by someone else at 12:54 a.m. I committed the version from before that and left the newer edits uncommitted.
-- In the iPhone 18 Pro simulator, the pretend badge's token and key now hold my test values. Re-enter yours if you use it.
+- **No per-patient coach folder or `forget_coping`.** Vera already had a coach that keeps each person's data encrypted in its own database and deletes it with the account. The folder would have put unencrypted patient data on the ML machine (docs/DECISIONS.md D30, D39).
+- "Reach out" opens a blank text and never sends. The other text screen can send by itself after a countdown.
+- `hardware/badge-case/` was being edited overnight by something else. I left those newer edits uncommitted.
+- In the iPhone 18 Pro simulator, Demo tools now hold my test token and key. Re-enter yours.
+- Test datasets are in `~/vera-eval` (about 4 GB). Delete them whenever you like.
