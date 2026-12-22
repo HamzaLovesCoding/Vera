@@ -21,13 +21,28 @@ from ..security import require_patient
 log = logging.getLogger("vera.coping")
 router = APIRouter(prefix="/coping", tags=["coping"])
 
-# Never suggested: it asks the person to come back to the voices later, and Vera has no reminder to help with that.
-PAUSED = {"postpone"}
+# No reminder is available, and Vera always sets earbuds and check_shown to false.
+PAUSED = {"postpone", "music", "check_reminder"}
 
 
 def load_profile(db: Session, patient_id: str) -> Dict[str, Any]:
-    row = db.get(CopingProfile, patient_id)
+    row = db.get(CopingProfile, patient_id, populate_existing=True)
     return dict(row.data) if row else {"model": None, "approved": None}
+
+
+def locked_profile(db: Session, patient_id: str) -> Dict[str, Any]:
+    # The parent exists even before either writer has created a profile.
+    if db.query(User.id).filter_by(id=patient_id).with_for_update().first() is None:
+        raise HTTPException(404, "Patient not found")
+    return load_profile(db, patient_id)
+
+
+def _eligible(db: Session, patient_id: str, profile: Dict[str, Any], hour: int) -> List[str]:
+    approved = profile.get("approved")
+    choices = [s for s in ml_client.COPING_STRATEGIES if s not in PAUSED and (approved is None or s in approved)]
+    if not 7 <= hour < 22 or db.get(TrustedContact, patient_id, populate_existing=True) is None:
+        choices = [s for s in choices if s != "reach_out"]
+    return choices
 
 
 def save_profile(db: Session, patient_id: str, data: Dict[str, Any]) -> None:
@@ -63,19 +78,18 @@ def suggest(body: CopingSuggestIn, user: User = Depends(require_patient), db: Se
         earbuds=False,
         check_shown=False,
     )
-    approved = profile.get("approved")
-    approved = [s for s in (ml_client.COPING_STRATEGIES if approved is None else approved) if s not in PAUSED]
-    if db.get(TrustedContact, user.id) is None:
-        # Reaching out opens a text to trusted contacts; with none set up, Try it could only show an error.
-        approved = [s for s in approved if s != "reach_out"]
+    approved = _eligible(db, user.id, profile, body.hour)
     try:
         out = ml_client.suggest_coping(profile.get("model"), approved, context)
     except ml_client.MLUnavailable:
         raise HTTPException(503, "Suggestions are unavailable right now")
-    if out.model != profile.get("model"):
-        save_profile(db, user.id, {**profile, "model": out.model})
+    latest = locked_profile(db, user.id)
+    allowed = _eligible(db, user.id, latest, body.hour)
+    strategy = out.strategy if out.strategy in approved and out.strategy in allowed else None
+    if out.model != profile.get("model") and latest.get("model") == profile.get("model"):
+        save_profile(db, user.id, {**latest, "model": out.model})
     return CopingSuggestOut(
-        strategy=out.strategy, x=out.x, propensity=out.propensity, breathing=out.breathing.model_dump()
+        strategy=strategy, x=out.x, propensity=out.propensity if strategy else None, breathing=out.breathing.model_dump()
     )
 
 
@@ -88,5 +102,8 @@ def learn_from_rating(db: Session, patient_id: str, strategy: str, x: List[float
         out = ml_client.rate_coping(profile["model"], strategy, x, rating)
     except ml_client.MLUnavailable:
         return False
-    save_profile(db, patient_id, {**profile, "model": out.model})
+    latest = locked_profile(db, patient_id)
+    if latest.get("model") != profile["model"]:
+        return False  # A newer rating already updated the model. Keep the saved check-in.
+    save_profile(db, patient_id, {**latest, "model": out.model})
     return True

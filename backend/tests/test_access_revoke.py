@@ -8,7 +8,7 @@ from nacl.exceptions import CryptoError
 
 import e2e_reference as e2e
 from app.db import SessionLocal
-from app.models import Invite, KeyEnvelope
+from app.models import CheckIn, Invite, JournalEntry, KeyEnvelope
 from conftest import connect, make_entry, register
 
 CLINICIAN_READS = ["summary", "reflections", "insights", "checkin-transcripts"]
@@ -96,7 +96,7 @@ def test_rotation_after_revoke_locks_out_a_cached_key(client, patient, clinician
                 {"recipient_id": patient.id, "sealed_key": e2e.seal_key(new_key, patient.identity.public_key)},
                 {"recipient_id": stays.id, "sealed_key": e2e.seal_key(new_key, stays_pk)},
             ],
-            "entries": [{"id": entry["id"], "ciphertext": re["ciphertext"], "nonce": re["nonce"]}],
+            "entries": [{"id": entry["id"], "previous_nonce": entry["text"]["nonce"], **re}],
             "checkins": [],
         },
     )
@@ -199,3 +199,46 @@ def test_deny_request(patient, clinician):
     gid = clinician.post("/access/requests", json={"code": code}).json()["id"]
     assert patient.post(f"/access/grants/{gid}/deny").json()["status"] == "denied"
     assert clinician.get(f"/clinician/patients/{patient.id}/summary").status_code == 403
+
+
+def test_rotation_snapshot_includes_old_items_and_only_own_ciphertext(patient, clinician, client):
+    connect(patient, clinician)
+    other = register(client, "patient", "Other Patient")
+    make_entry(other)
+    patient.post("/checkins", {})
+    with SessionLocal() as db:
+        for model, count, kind in ((JournalEntry, 1001, "entry"), (CheckIn, 501, "checkin")):
+            for _ in range(count):
+                blob = patient.encrypt("x", kind)
+                row = model(patient_id=patient.id, e2e_ciphertext=blob["ciphertext"], e2e_nonce=blob["nonce"],
+                            e2e_key_version=blob["key_version"])
+                if kind == "entry":
+                    row.fields = {"type": "other", "theme": "", "distress": 2}
+                else:
+                    row.data = {}
+                db.add(row)
+        db.commit()
+
+    assert clinician.get("/keys/rotation-items").status_code == 403
+    snapshot = patient.get("/keys/rotation-items").json()
+    assert len(snapshot["entries"]) == 1001
+    assert len(snapshot["checkins"]) == 501
+    assert all(set(row) == {"id", "nonce", "ciphertext", "key_version"} for rows in snapshot.values() for row in rows)
+    assert len(other.get("/keys/rotation-items").json()["entries"]) == 1
+
+
+def test_rotation_never_overwrites_a_later_edit(patient):
+    entry = make_entry(patient)
+    old = patient.get("/keys/rotation-items").json()["entries"][0]
+    edited = patient.encrypt("updated")
+    assert patient.patch(f"/journal/entries/{entry['id']}", {"text": edited}).status_code == 200
+    key = e2e.new_journal_key()
+    response = patient.post("/keys/rotate", {
+        "new_version": 2,
+        "envelopes": [{"recipient_id": patient.id, "sealed_key": e2e.seal_key(key, patient.identity.public_key)}],
+        "entries": [{"id": old["id"], "previous_nonce": old["nonce"], **patient.encrypt("x")}],
+        "checkins": [],
+    })
+    assert response.status_code == 409
+    assert patient.get("/journal/entries").json()[0]["text"] == edited
+    assert patient.get("/me").json()["journal_key_version"] == 1

@@ -18,7 +18,14 @@ export default function Health() {
   const enabled = !!user?.health_sharing_enabled;
 
   useEffect(() => {
-    if (enabled) api.get<HealthDay[]>('/health/daily').then(setDays).catch(() => {});
+    if (!enabled) return;
+    let current = true;
+    api.get<HealthDay[]>('/health/daily').then((data) => {
+      if (current) setDays(data);
+    }).catch(() => {
+      if (current) setError(S.networkError);
+    });
+    return () => { current = false; };
   }, [enabled]);
 
   async function sync() {
@@ -39,6 +46,7 @@ export default function Health() {
 
   async function toggle(v: boolean) {
     setError(null);
+    const token = useSession.getState().token;
     if (v) {
       if (!isHealthAvailable()) return setError(S.health.notAvailable);
       try {
@@ -47,10 +55,21 @@ export default function Health() {
         return setError(S.health.denied);
       }
     }
+    if (!token || token !== useSession.getState().token) return;
     // Turning it off deletes everything synced (server side, in the same call).
-    const u = await api.patch<User>('/me/settings', { health_sharing_enabled: v });
-    await setUser(u);
-    if (v) await sync();
+    setBusy(true);
+    setStatus(null);
+    try {
+      const u = await api.patch<User>('/me/settings', { health_sharing_enabled: v });
+      await setUser(u);
+      if (token !== useSession.getState().token) return;
+      if (v) await sync();
+      else setDays([]);
+    } catch {
+      setError(S.networkError);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

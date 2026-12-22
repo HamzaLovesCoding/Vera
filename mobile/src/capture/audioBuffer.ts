@@ -26,6 +26,7 @@ type AudioState = {
   /** The stream should run while either of these is true. */
   rollingWanted: boolean;
   captureActive: boolean;
+  captureOwner: symbol | null;
   /** Vera is reading a result aloud; the mic pauses (see feedback/speech.ts). */
   speechActive: boolean;
   streaming: boolean;
@@ -39,6 +40,7 @@ type AudioState = {
 export const useAudio = create<AudioState>((set) => ({
   rollingWanted: false,
   captureActive: false,
+  captureOwner: null,
   speechActive: false,
   streaming: false,
   bufferedSeconds: 0,
@@ -84,7 +86,8 @@ function toTarget(data: ArrayBuffer, rate: number, channels: number): Int16Array
 export function onPcm(data: ArrayBuffer, sampleRate: number, channels: number) {
   const chunk = toTarget(data, sampleRate, channels);
   const st = useAudio.getState();
-  if (st.rollingWanted) {
+  // Private recordings must never become a later check-in snapshot.
+  if (st.rollingWanted && !capture && !st.speechActive) {
     ring.push(chunk);
     ringSamples += chunk.length;
     const max = ROLLING_SECONDS * TARGET_RATE;
@@ -110,18 +113,29 @@ export function snapshotRolling(): Uint8Array | null {
   return wav(all.length > max ? all.subarray(all.length - max) : all);
 }
 
-export function startCapture() {
-  capture = [];
+export function resetAudio() {
+  clearRing();
+  capture = null;
   captureSamples = 0;
-  useAudio.setState({ captureActive: true, captureSeconds: 0 });
+  useAudio.setState(useAudio.getInitialState());
 }
 
-export function stopCapture(): Uint8Array | null {
+export function startCapture(owner: symbol): boolean {
+  if (capture || useAudio.getState().speechActive) return false;
+  clearRing();
+  capture = [];
+  captureSamples = 0;
+  useAudio.setState({ captureActive: true, captureOwner: owner, captureSeconds: 0, bufferedSeconds: 0 });
+  return true;
+}
+
+export function stopCapture(owner: symbol): Uint8Array | null {
+  if (!capture || useAudio.getState().captureOwner !== owner) return null;
   const chunks = capture;
   const n = captureSamples;
   capture = null;
   captureSamples = 0;
-  useAudio.setState({ captureActive: false, captureSeconds: 0 });
+  useAudio.setState({ captureActive: false, captureOwner: null, captureSeconds: 0 });
   if (!chunks || !n) return null;
   return wav(concat(chunks, n));
 }
@@ -141,10 +155,14 @@ export function isNoisy(wavBytes: Uint8Array): boolean | null {
   // The badge's WAV may carry extra chunks, so walk them instead of assuming a 44-byte header.
   for (let o = 12; o + 8 <= wavBytes.length; ) {
     const size = v.getUint32(o + 4, true);
-    if (tag(o) === 'fmt ') bits = v.getUint16(o + 22, true);
+    if (o + 8 + size > wavBytes.length) return null;
+    if (tag(o) === 'fmt ') {
+      if (size < 16 || v.getUint16(o + 8, true) !== 1) return null;
+      bits = v.getUint16(o + 22, true);
+    }
     if (tag(o) === 'data') {
-      if (bits !== 16) return null;
-      const n = Math.floor(Math.min(size, wavBytes.length - o - 8) / 2);
+      if (bits !== 16 || size % 2) return null;
+      const n = size / 2;
       if (!n) return null;
       let sum = 0;
       for (let i = 0; i < n; i++) {

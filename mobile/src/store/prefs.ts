@@ -63,7 +63,7 @@ export const usePrefs = create<State>((set, get) => ({
     void SecureStore.setItemAsync(KEY, JSON.stringify(prefs));
   },
   reset: async () => {
-    await SecureStore.deleteItemAsync(KEY);
     set({ ...DEFAULTS });
+    await SecureStore.deleteItemAsync(KEY);
   },
 }));

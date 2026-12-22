@@ -333,3 +333,129 @@ def test_summary_shape(patient, clinician):
     assert s["patient"]["name"] == "Pat Example"
     assert len(s["entries"]) == 1 and len(s["checkins"]) == 1
     assert "text" not in s["entries"][0]  # no ciphertext in the summary view
+
+
+def test_duplicate_health_day_is_rejected_before_saving(patient):
+    patient.patch("/me/settings", {"health_sharing_enabled": True})
+    day = {"day": "2026-01-01", "steps": 4000}
+    assert patient.post("/health/daily", {"days": [day, day]}).status_code == 422
+    assert patient.get("/health/daily").json() == []
+
+
+@pytest.mark.parametrize("opt_out", [False, True])
+def test_removing_health_data_discards_derived_insights(patient, clinician, opt_out):
+    from app.db import SessionLocal
+    from app.models import InsightsCache
+
+    connect(patient, clinician)
+    patient.patch("/me/settings", {"analysis_enabled": True, "health_sharing_enabled": True})
+    patient.post("/health/daily", {"days": [{"day": date.today().isoformat(), "steps": 4000}]})
+    url = f"/clinician/patients/{patient.id}/insights"
+    assert clinician.get(url).status_code == 200
+    with SessionLocal() as db:
+        assert db.get(InsightsCache, patient.id) is not None
+    if opt_out:
+        patient.patch("/me/settings", {"health_sharing_enabled": False})
+    else:
+        assert patient.delete("/health/daily").status_code == 204
+    with SessionLocal() as db:
+        assert db.get(InsightsCache, patient.id) is None
+
+
+def test_consent_change_during_analysis_discards_result(patient, clinician, monkeypatch):
+    from app.db import SessionLocal
+    from app.models import InsightsCache
+
+    connect(patient, clinician)
+    patient.patch("/me/settings", {"analysis_enabled": True, "health_sharing_enabled": True})
+    original = ml_client.get_insights
+
+    def during_analysis(pid, data):
+        patient.patch("/me/settings", {"health_sharing_enabled": False})
+        return original(pid, data)
+
+    monkeypatch.setattr(ml_client, "get_insights", during_analysis)
+    response = clinician.get(f"/clinician/patients/{patient.id}/insights")
+    assert response.status_code == 409
+    with SessionLocal() as db:
+        assert db.get(InsightsCache, patient.id) is None
+
+
+def test_edit_time_relinks_checkin_and_roundtrips_utc(patient):
+    checkin = patient.post("/checkins", {"occurred_at": "2026-01-01T09:00:00-08:00"}).json()
+    entry = make_entry(patient)
+    url = f"/journal/entries/{entry['id']}"
+    linked = patient.patch(url, {"occurred_at": "2026-01-01T18:00:00Z"}).json()
+    assert linked["latest_checkin"]["id"] == checkin["id"]
+    assert patient.get("/checkins").json()[0]["created_at"] == "2026-01-01T17:00:00Z"
+    unlinked = patient.patch(url, {"occurred_at": "2026-01-01T20:00:00Z"}).json()
+    assert unlinked["latest_checkin"] is None
+    saved = patient.get("/journal/entries").json()[0]
+    assert saved["occurred_at"] == "2026-01-01T20:00:00Z"
+    assert saved["latest_checkin"] is None
+
+
+def test_health_deletion_during_failed_refresh_cannot_fall_back_to_old_cache(patient, clinician, monkeypatch):
+    connect(patient, clinician)
+    patient.patch("/me/settings", {"analysis_enabled": True, "health_sharing_enabled": True})
+    patient.post("/health/daily", {"days": [{"day": date.today().isoformat(), "steps": 4000}]})
+    url = f"/clinician/patients/{patient.id}/insights"
+    assert clinician.get(url).status_code == 200
+
+    def during_analysis(pid, data):
+        assert patient.delete("/health/daily").status_code == 204
+        raise ml_client.MLUnavailable()
+
+    monkeypatch.setattr(ml_client, "get_insights", during_analysis)
+    assert clinician.get(url + "?refresh=true").status_code == 409
+
+
+@pytest.mark.parametrize("kind", ["checkin", "entry"])
+@pytest.mark.parametrize("outage", [False, True])
+def test_deleted_record_cannot_return_via_insights(patient, clinician, monkeypatch, kind, outage):
+    from app.db import SessionLocal
+    from app.models import InsightsCache
+
+    connect(patient, clinician)
+    patient.patch("/me/settings", {"analysis_enabled": True})
+    url = f"/clinician/patients/{patient.id}/insights"
+    if kind == "entry":
+        path = "/journal/entries/" + make_entry(patient)["id"]
+    else:
+        path = "/checkins/" + patient.post("/checkins", {"distress_before": 3}).json()["id"]
+    assert clinician.get(url).status_code == 200
+    original = ml_client.get_insights
+
+    def racing(pid, data):
+        assert patient.delete(path).status_code == 204
+        if outage:
+            raise ml_client.MLUnavailable()
+        return original(pid, data)
+
+    monkeypatch.setattr(ml_client, "get_insights", racing)
+    assert clinician.get(url + "?refresh=true").status_code == 409
+    with SessionLocal() as db:
+        assert db.get(InsightsCache, patient.id) is None
+
+
+@pytest.mark.parametrize("kind", ["checkin", "entry"])
+def test_record_writes_invalidate_insights(patient, clinician, kind):
+    from app.db import SessionLocal
+    from app.models import InsightsCache
+
+    connect(patient, clinician)
+    patient.patch("/me/settings", {"analysis_enabled": True})
+    url = f"/clinician/patients/{patient.id}/insights"
+    assert clinician.get(url).status_code == 200
+    if kind == "entry":
+        path = "/journal/entries/" + make_entry(patient)["id"]
+        patch = {"occurred_at": datetime.now(timezone.utc).isoformat()}
+    else:
+        path = "/checkins/" + patient.post("/checkins", {"distress_before": 3}).json()["id"]
+        patch = {"distress_after": 2}
+    with SessionLocal() as db:
+        assert db.get(InsightsCache, patient.id) is None
+    assert clinician.get(url).status_code == 200
+    assert patient.patch(path, patch).status_code == 200
+    with SessionLocal() as db:
+        assert db.get(InsightsCache, patient.id) is None

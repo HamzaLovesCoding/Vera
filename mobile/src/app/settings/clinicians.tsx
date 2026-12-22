@@ -18,6 +18,7 @@ export default function Clinicians() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
+    setStatus(null);
     api.get<Grant[]>('/access/grants').then(setGrants).catch(() => setStatus(S.networkError));
   }, []);
   useFocusEffect(load);
@@ -46,6 +47,8 @@ export default function Clinicians() {
             await api.post(`/access/grants/${g.id}/revoke`);
             load();
             await rotate();
+          } catch {
+            setStatus(S.networkError);
           } finally {
             setBusy(false);
           }
@@ -66,7 +69,18 @@ export default function Clinicians() {
     }
   }
 
-  if (!grants) return <Screen><Spinner /></Screen>;
+  if (!grants) {
+    return (
+      <Screen>
+        {status ? (
+          <>
+            <ErrorText>{status}</ErrorText>
+            <Button label={S.retry} onPress={load} />
+          </>
+        ) : <Spinner />}
+      </Screen>
+    );
+  }
   const pending = grants.filter((g) => g.status === 'pending');
   const active = grants.filter((g) => g.status === 'active');
   const past = grants.filter((g) => g.status === 'revoked' || g.status === 'denied');

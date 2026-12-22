@@ -39,15 +39,25 @@ export function ListeningProvider() {
 
   useEffect(() => {
     let cancelled = false;
+    let requested = false;
     const want = captureActive || (listeningEnabled && !speechActive);
 
     async function sync(active: boolean) {
+      requested = active;
       if (active && !stream.isStreaming) {
         const perm = await requestRecordingPermissionsAsync();
-        if (!perm.granted || cancelled) return;
+        if (!perm.granted || cancelled || !requested) return;
         await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+        if (cancelled || !requested) return;
         await stream.start();
-        setStreaming(true);
+        const current = useAudio.getState();
+        const stillWanted = current.captureActive || (current.rollingWanted && !current.speechActive);
+        if (AppState.currentState !== 'active' || !stillWanted) {
+          stream.stop();
+          setStreaming(false);
+        } else {
+          setStreaming(true);
+        }
       } else if (!active && stream.isStreaming) {
         stream.stop();
         setStreaming(false);

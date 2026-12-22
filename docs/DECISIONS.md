@@ -137,3 +137,17 @@ Never suggested for now: `postpone` (Vera has no reminders), and `music` and `ch
 
 ### D40. A wider word list for the risk flag
 A test on Dec 22 showed the risk flag missed most indirect wording, and never matched the curly apostrophes iPhones can type. The list in `mobile/src/journal/extract.ts` and its twin in the ML repo now cover far more ways of saying it, including self-injury, not feeling safe tonight, and thoughts of hurting someone else. On 1,000 crisis-forum posts not used to write it, it flags 46% (was 32%); on ordinary posts, false alarms went from under 1% to 1.5%. **Alternative:** a small text classifier, which would likely catch more but needs a new model on the phone and proper review first. **Tradeoff:** a few more people see the support screen when they didn't need it, and it still misses many real cases, so the 988 button stays on every screen and nothing in the app or its description should promise detection. Not reviewed by a clinician.
+
+### D41. Rotate from a complete snapshot
+
+The patient app reads every encrypted item from `GET /keys/rotation-items` after a revocation. The ordinary journal and check-in lists keep their display limits. Each replacement in `POST /keys/rotate` includes the item's `previous_nonce` so the server can reject a stale snapshot if another device edited a reflection. PostgreSQL serializes rotation and conflicting writes on the patient row. SQLite tests cover sequential changes but do not exercise PostgreSQL locking.
+
+Update the API and mobile client together. The full snapshot costs memory on the phone, and the 16 MiB upload limit still applies. Revocation blocks access even if rotation needs a retry.
+
+### D42. Clear sensitive state at account boundaries
+
+Sign-in waits for the patient's journal key before saving the session token. Signing out or expiring a session clears local preferences, pending media and in-memory recordings. The next person starts with capture and server alerts off. Returning users must re-enable their preferences after signing in again. Removing synced health days also removes cached insights. If sharing changes during analysis, the server discards the result.
+
+### D43. Count down only while Cancel is visible
+
+Leaving the alert or call screen, including putting the app in the background, stops its timer. Returning starts a fresh five-second window. This can delay an action after an interruption, but keeps the full cancellation window available. A flagged quick log opens support immediately, even while the network save is pending.

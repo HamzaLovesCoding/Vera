@@ -792,10 +792,13 @@
         "items": {
           "type": "number"
         },
+        "maxItems": 192,
+        "minItems": 192,
         "title": "Voiceprint",
         "type": "array"
       },
       "windows": {
+        "minimum": 1,
         "title": "Windows",
         "type": "integer"
       },

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import List
 
 from sqlalchemy.orm import Session
 
@@ -12,21 +13,36 @@ def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def health_input(db: Session, patient: User, days: int) -> List[ml_client.InsightsHealthDay]:
+    if not patient.health_sharing_enabled:
+        return []
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).date()
+    rows = (
+        db.query(HealthDaily.day, HealthDaily.metrics)
+        .filter(HealthDaily.patient_id == patient.id, HealthDaily.day >= since)
+        .order_by(HealthDaily.day)
+    )
+    return [ml_client.InsightsHealthDay(day=h.day, **h.metrics) for h in rows]
+
+
 def build_input(db: Session, patient: User, days: int = 60) -> ml_client.InsightsInput:
     """Only structured fields go to the insights service. Never journal text (which
     the server can't read anyway), never transcripts, never names or contact details."""
     since = datetime.now(timezone.utc) - timedelta(days=days)
-    checkins = [
-        c for c in db.query(CheckIn).filter(CheckIn.patient_id == patient.id).all() if _aware(c.created_at) >= since
-    ]
-    entries = [
-        e
-        for e in db.query(JournalEntry).filter(JournalEntry.patient_id == patient.id).all()
-        if _aware(e.occurred_at) >= since
-    ]
-    health = []
-    if patient.health_sharing_enabled:
-        health = [h for h in db.query(HealthDaily).filter_by(patient_id=patient.id).all() if h.day >= since.date()]
+    checkins = (
+        db.query(CheckIn)
+        .filter(CheckIn.patient_id == patient.id, CheckIn.created_at >= since)
+        .order_by(CheckIn.created_at, CheckIn.id)
+        .populate_existing()
+        .all()
+    )
+    entries = (
+        db.query(JournalEntry)
+        .filter(JournalEntry.patient_id == patient.id, JournalEntry.occurred_at >= since)
+        .order_by(JournalEntry.occurred_at, JournalEntry.id)
+        .populate_existing()
+        .all()
+    )
 
     return ml_client.InsightsInput(
         window_days=days,
@@ -50,7 +66,7 @@ def build_input(db: Session, patient: User, days: int = 60) -> ml_client.Insight
             )
             for e in entries
         ],
-        health=[ml_client.InsightsHealthDay(day=h.day, **h.metrics) for h in health],
+        health=health_input(db, patient, days),
         coping=[_coping(c) for c in checkins if (c.data.get("coping") or {}).get("strategy")],
     )
 

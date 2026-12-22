@@ -22,7 +22,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Literal, Optional, Type, TypeVar
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
 
 from app.config import settings
 
@@ -149,9 +149,13 @@ class CopingModel(BaseModel):
 
 
 class VoiceEnrollment(BaseModel):
-    voiceprint: List[float] = Field(description="Numbers describing how the patient's voice sounds. Never audio.")
-    windows: int
-    consistency: float
+    model_config = ConfigDict(strict=True, hide_input_in_errors=True)
+
+    voiceprint: List[FiniteFloat] = Field(
+        min_length=192, max_length=192, description="Numbers describing how the patient's voice sounds. Never audio."
+    )
+    windows: int = Field(ge=1)
+    consistency: FiniteFloat
 
 
 # Structured data sent with get_insights. The ML service has no database access:
@@ -208,7 +212,7 @@ class MLUnavailable(Exception):
 # judging or diagnosing is replaced before it reaches the phone. Keep in sync
 # with docs/LANGUAGE.md and mobile/scripts/check-copy.mjs.
 _BANNED = re.compile(
-    r"\b(not real|isn'?t real|wasn'?t real|aren'?t real|weren'?t real|imagin\w*|hallucinat\w*|"
+    r"\b(not real|isn['’]?t real|wasn['’]?t real|aren['’]?t real|weren['’]?t real|imagin\w*|hallucinat\w*|"
     r"delusion\w*|psychotic|psychosis|paranoi\w*|crazy|in your head|made it up|symptom\w*)\b",
     re.IGNORECASE,
 )
@@ -341,9 +345,11 @@ def suggest_coping(
         {"model": model, "approved": approved, "context": context.model_dump()},
         CopingSuggestion,
     )
-    if result.strategy is not None and result.strategy not in COPING_STRATEGIES:
+    if result.strategy is not None and (
+        result.strategy not in COPING_STRATEGIES or (approved is not None and result.strategy not in approved)
+    ):
         # The app only has wording for known ids; an unknown one is shown as no suggestion.
-        log.warning("ML suggested an unknown coping strategy")
+        log.warning("ML suggested an unavailable coping strategy")
         result.strategy = None
     return result
 

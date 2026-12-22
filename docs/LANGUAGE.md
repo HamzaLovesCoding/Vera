@@ -24,7 +24,7 @@ Rules:
 - **ML output is checked too.** `backend/ml_client.py` runs every model-written sentence (neutral readings, scene descriptions, insight flags) through the same banned list and swaps in a neutral fallback if it fails. `test_every_mock_obeys_the_language_rule` and `test_language_guard_replaces_judging_text` cover this.
 - Clinician-facing text is in `dashboard/src/lib/copy.ts`.
 
-Banned patterns (keep these three in sync: `ml_client.py`, `mobile/scripts/check-copy.mjs`, this file):
+Contractions match straight and curly apostrophes. Banned patterns (keep these three in sync: `ml_client.py`, `mobile/scripts/check-copy.mjs`, this file):
 
 `not real`, `isn't real`, `wasn't real`, `aren't real`, `weren't real`, `imagin*`, `hallucinat*`, `delusion*`, `psychotic`, `psychosis`, `paranoi*`, `crazy`, `in your head`, `made it up`, `symptom*`
 

@@ -1,6 +1,6 @@
 /** Journal-key operations that involve the server: approve, rotate, and encrypt-for-save. */
 import { api } from '../api/client';
-import type { CheckIn, Entry, Grant } from '../api/types';
+import type { Grant } from '../api/types';
 import { useSession } from '../store/session';
 import { b64d, decryptText, E2EBlob, encryptText, Kind, newJournalKey, sealKey } from './e2e';
 
@@ -48,27 +48,30 @@ export async function approveClinician(grant: Grant) {
  */
 export async function rotateJournalKey() {
   const { user, identity, key, version } = need();
-  const [entries, checkins, grants] = await Promise.all([
-    api.get<Entry[]>('/journal/entries'),
-    api.get<CheckIn[]>('/checkins'),
+  const token = useSession.getState().token;
+  type Item = E2EBlob & { id: string };
+  const [{ entries, checkins }, grants] = await Promise.all([
+    api.get<{ entries: Item[]; checkins: Item[] }>('/keys/rotation-items'),
     api.get<Grant[]>('/access/grants'),
   ]);
   const nextKey = newJournalKey();
   const nextVersion = version + 1;
-  const re = (blob: E2EBlob, kind: Kind) => {
+  const re = (blob: Item, kind: Kind) => {
+    if (blob.key_version !== version) throw new Error('key_version_mismatch');
     const plain = decryptText(blob, key, user.id, kind);
     const out = encryptText(plain, nextKey, user.id, kind, nextVersion);
-    return { ciphertext: out.ciphertext, nonce: out.nonce };
+    return { id: blob.id, previous_nonce: blob.nonce, ciphertext: out.ciphertext, nonce: out.nonce };
   };
   const active = grants.filter((g) => g.status === 'active' && g.clinician_public_key);
+  if (useSession.getState().token !== token) throw new Error('session_changed');
   await api.post('/keys/rotate', {
     new_version: nextVersion,
     envelopes: [
       { recipient_id: user.id, sealed_key: sealKey(nextKey, identity.publicKey) },
       ...active.map((g) => ({ recipient_id: g.clinician_id, sealed_key: sealKey(nextKey, b64d(g.clinician_public_key!)) })),
     ],
-    entries: entries.map((e) => ({ id: e.id, ...re(e.text, 'entry') })),
-    checkins: checkins.filter((c) => c.transcript).map((c) => ({ id: c.id, ...re(c.transcript!, 'checkin') })),
+    entries: entries.map((e) => re(e, 'entry')),
+    checkins: checkins.map((c) => re(c, 'checkin')),
   });
-  await useSession.getState().setJournalKey(nextKey, nextVersion);
+  if (useSession.getState().token === token) await useSession.getState().setJournalKey(nextKey, nextVersion);
 }

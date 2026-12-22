@@ -10,28 +10,36 @@ import { Body, Button, Card, Choice, DistressScale, ErrorText, Field, Heading, S
 
 export default function EditEntry() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <EntryEditor key={id} id={id} />;
+}
+
+function EntryEditor({ id }: { id: string }) {
   const [entry, setEntry] = useState<Entry | null>(null);
   const [text, setText] = useState<string | null>(null);
   const [fields, setFields] = useState<EntryFields | null>(null);
+  const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let live = true;
     api
-      .get<Entry[]>('/journal/entries')
+      .get<Entry[]>('/journal/entries', { timeoutMs: 15000 })
       .then((all) => {
+        if (!live) return;
         const e = all.find((x) => x.id === id) ?? null;
+        if (!e) return setError(S.journal.missing);
         setEntry(e);
-        if (e) {
-          setFields(e.fields);
-          setText(decryptMine(e.text, 'entry'));
-        }
+        setFields(e.fields);
+        setText(decryptMine(e.text, 'entry'));
       })
-      .catch(() => setError(S.networkError));
-  }, [id]);
+      .catch(() => live && setError(S.networkError));
+    return () => { live = false; };
+  }, [id, reload]);
 
   async function save() {
     if (!fields) return;
+    setError(null);
     setBusy(true);
     try {
       await api.patch(`/journal/entries/${id}`, {
@@ -53,14 +61,35 @@ export default function EditEntry() {
         text: S.delete,
         style: 'destructive',
         onPress: async () => {
-          await api.del(`/journal/entries/${id}`);
-          router.back();
+          setError(null);
+          setBusy(true);
+          try {
+            await api.del(`/journal/entries/${id}`);
+            router.back();
+          } catch {
+            setError(S.networkError);
+          } finally {
+            setBusy(false);
+          }
         },
       },
     ]);
   }
 
-  if (error) return <Screen><ErrorText>{error}</ErrorText></Screen>;
+  if (error && !entry)
+    return (
+      <Screen>
+        <ErrorText>{error}</ErrorText>
+        <Button
+          label={S.retry}
+          onPress={() => {
+            setError(null);
+            setReload((n) => n + 1);
+          }}
+        />
+        <Button variant="quiet" label={S.done} onPress={() => router.back()} />
+      </Screen>
+    );
   if (!entry || !fields) return <Screen><Spinner /></Screen>;
 
   return (
@@ -87,8 +116,9 @@ export default function EditEntry() {
       />
       <Heading>{S.journal.distress(fields.distress)}</Heading>
       <DistressScale value={fields.distress} onChange={(n) => setFields({ ...fields, distress: n })} />
+      {error ? <ErrorText>{error}</ErrorText> : null}
       <Button label={S.save} onPress={save} busy={busy} />
-      <Button variant="quiet" label={S.delete} onPress={remove} />
+      <Button variant="quiet" label={S.delete} disabled={busy} onPress={remove} />
     </Screen>
   );
 }

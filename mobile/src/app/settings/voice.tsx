@@ -4,7 +4,7 @@ import { Alert, Text } from 'react-native';
 
 import { api, ApiError } from '../../api/client';
 import type { VoiceStatus } from '../../api/types';
-import { startCapture, stopCapture, useAudio } from '../../capture/audioBuffer';
+import { startCapture, stopCapture } from '../../capture/audioBuffer';
 import { S } from '../../copy/strings';
 import { b64Standard } from '../../crypto/e2e';
 import { Body, Button, Card, Screen, Spinner, styles } from '../../ui/components';
@@ -17,6 +17,7 @@ const LOW_CONSISTENCY = 0.5;
 
 type State =
   | { kind: 'loading' }
+  | { kind: 'unknown' }
   | { kind: 'idle'; enrolled: boolean; consistency?: number | null; note?: string }
   | { kind: 'reading'; left: number }
   | { kind: 'checking' };
@@ -24,49 +25,63 @@ type State =
 /** Teach Vera my voice: about 12 s of reading aloud becomes a voiceprint, kept encrypted on Vera's server. */
 export default function VoiceSettings() {
   const [state, setState] = useState<State>({ kind: 'loading' });
+  const [owner] = useState(() => Symbol('voice'));
+  const [reload, setReload] = useState(0);
+  const mounted = useRef(false);
   const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
   useEffect(() => {
+    mounted.current = true;
+    let live = true;
     api
-      .get<VoiceStatus>('/voice')
-      .then((v) => setState({ kind: 'idle', enrolled: v.enrolled }))
-      .catch(() => setState({ kind: 'idle', enrolled: false, note: S.networkError }));
+      .get<VoiceStatus>('/voice', { timeoutMs: 15000 })
+      .then((v) => live && setState({ kind: 'idle', enrolled: v.enrolled }))
+      .catch(() => live && setState({ kind: 'unknown' }));
     return () => {
+      live = false;
+      mounted.current = false;
       clearInterval(timer.current);
-      if (useAudio.getState().captureActive) stopCapture();
+      stopCapture(owner);
     };
-  }, []);
+  }, [owner, reload]);
 
   async function start() {
-    const perm = await requestRecordingPermissionsAsync();
-    if (!perm.granted) {
-      setState({ kind: 'idle', enrolled: false, note: S.voice.noMic });
+    if (state.kind !== 'idle') return;
+    const enrolled = state.enrolled;
+    setState({ kind: 'checking' });
+    const perm = await requestRecordingPermissionsAsync().catch(() => null);
+    if (!mounted.current) return;
+    if (!perm?.granted || !startCapture(owner)) {
+      setState({ ...state, note: S.voice.noMic });
       return;
     }
-    startCapture();
     let left = READ_SECONDS;
     setState({ kind: 'reading', left });
     timer.current = setInterval(() => {
       left -= 1;
       if (left > 0) return setState({ kind: 'reading', left });
       clearInterval(timer.current);
-      const wav = stopCapture();
-      void enroll(wav);
+      const wav = stopCapture(owner);
+      void enroll(wav, enrolled);
     }, 1000);
   }
 
-  async function enroll(wav: Uint8Array | null) {
+  async function enroll(wav: Uint8Array | null, enrolled: boolean) {
     if (!wav) {
-      setState({ kind: 'idle', enrolled: false, note: S.voice.noMic });
+      setState({ kind: 'idle', enrolled, note: S.voice.noMic });
       return;
     }
     setState({ kind: 'checking' });
     try {
-      const r = await api.post<VoiceStatus>('/voice/enroll', { audio_b64: b64Standard(wav), audio_mime: 'audio/wav' });
+      const r = await api.post<VoiceStatus>('/voice/enroll', { audio_b64: b64Standard(wav), audio_mime: 'audio/wav' }, { timeoutMs: 30000 });
       setState({ kind: 'idle', enrolled: r.enrolled, consistency: r.consistency });
     } catch (e) {
       const tooShort = e instanceof ApiError && e.status === 422;
-      setState({ kind: 'idle', enrolled: false, note: tooShort ? S.voice.tooShort : S.voice.unavailable });
+      if (!enrolled && (!(e instanceof ApiError) || !e.status)) {
+        setState({ kind: 'unknown' });
+        return;
+      }
+      setState({ kind: 'idle', enrolled, note: tooShort ? S.voice.tooShort : S.voice.unavailable });
     }
   }
 
@@ -92,6 +107,17 @@ export default function VoiceSettings() {
     return (
       <Screen>
         <Spinner />
+      </Screen>
+    );
+
+  if (state.kind === 'unknown')
+    return (
+      <Screen>
+        <Body>{S.networkError}</Body>
+        <Button label={S.retry} onPress={() => {
+          setState({ kind: 'loading' });
+          setReload((n) => n + 1);
+        }} />
       </Screen>
     );
 

@@ -53,10 +53,12 @@ export default function QuickLog() {
   const [saving, setSaving] = useState(false);
   // Demo scenarios go through the mock ML, so a scripted reflection still works without speaking.
   const [here] = useState(() => onDeviceReady() && !usePrefs.getState().mockReflection);
-  const capturing = useAudio((a) => a.captureActive);
+  const [owner] = useState(() => Symbol('quicklog'));
+  const capturing = useAudio((a) => a.captureOwner === owner);
+  const busy = useAudio((a) => a.captureActive || a.speechActive);
   const seconds = useAudio((a) => Math.floor(a.captureSeconds));
 
-  useEffect(() => () => void (useAudio.getState().captureActive && stopCapture()), []);
+  useEffect(() => () => void stopCapture(owner), [owner]);
 
   useEffect(() => {
     if (capturing && captureReachedLimit()) void stopRecording(true);
@@ -64,7 +66,7 @@ export default function QuickLog() {
   }, [seconds]);
 
   async function stopRecording(hitLimit = false) {
-    const wav = stopCapture();
+    const wav = stopCapture(owner);
     if (hitLimit) setError(S.quicklog.tooLong);
     if (!wav) {
       setPhase('edit');
@@ -105,9 +107,9 @@ export default function QuickLog() {
     const f: EntryFields = { ...base, ...ex, distress: distress ?? ex.distress, extracted_by: 'ml' };
     setFields(f);
     if (ex.risk_flag) {
-      // Save right away so nothing is lost, then show support. Never diagnose.
-      await save(f);
+      // Support must work even while a network save is stalled.
       router.push('/support');
+      await save(f);
       return;
     }
     setPhase('review');
@@ -120,7 +122,7 @@ export default function QuickLog() {
       await api.post('/journal/entries', {
         fields: { ...f, extracted_by: f.extracted_by === 'ml' && edited ? 'ml_edited' : f.extracted_by },
         text: encryptForSave(text, 'entry'),
-      });
+      }, { timeoutMs: 30000 });
       setPhase('saved');
     } catch {
       setError(S.networkError);
@@ -163,7 +165,7 @@ export default function QuickLog() {
             <Button big icon="stop" label={S.quicklog.stop} onPress={() => void stopRecording()} />
           </>
         ) : (
-          <Button big icon="mic" label={S.quicklog.record} onPress={startCapture} />
+          <Button big icon="mic" label={S.quicklog.record} disabled={busy} onPress={() => startCapture(owner)} />
         )}
         <Body muted>{here ? S.quicklog.audioNoteHere : S.quicklog.audioNote}</Body>
         {!capturing ? <Button variant="secondary" label={S.quicklog.typeInstead} onPress={() => setPhase('edit')} /> : null}
@@ -190,7 +192,7 @@ export default function QuickLog() {
           onChange={setWhere}
           options={Object.entries(S.quicklog.where).map(([value, label]) => ({ value, label }))}
         />
-        <Button label={S.quicklog.analyse} onPress={analyse} disabled={!text.trim()} />
+        <Button label={S.quicklog.analyse} onPress={analyse} busy={saving} disabled={!text.trim()} />
       </Screen>
     );
   }

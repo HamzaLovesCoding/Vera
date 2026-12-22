@@ -6,15 +6,23 @@ Binary crypto values (keys, nonces, ciphertext) are libsodium base64
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Annotated, Dict, List, Literal, Optional
 
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 Role = Literal["patient", "clinician"]
 B64 = Annotated[str, StringConstraints(min_length=1, max_length=400_000, pattern=r"^[A-Za-z0-9_-]+$")]
 DistressInt = Annotated[int, Field(ge=1, le=5)]
+
+
+def _utc(value: datetime) -> datetime:
+    # SQLite drops offsets on write and returns naive timestamps on read.
+    return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+UtcTime = Annotated[datetime, AfterValidator(_utc)]
 
 
 class Orm(BaseModel):
@@ -106,7 +114,17 @@ class RotateEnvelope(BaseModel):
     sealed_key: B64
 
 
+class RotationItem(E2EBlob):
+    id: str
+
+
+class RotationSnapshot(BaseModel):
+    entries: List[RotationItem]
+    checkins: List[RotationItem]
+
+
 class ReencryptedItem(BaseModel):
+    previous_nonce: B64
     id: str
     ciphertext: B64
     nonce: B64
@@ -143,7 +161,7 @@ class CopingIn(BaseModel):
 
 
 class CheckInIn(BaseModel):
-    occurred_at: Optional[datetime] = None
+    occurred_at: Optional[UtcTime] = None
     distress_before: Optional[DistressInt] = None
     distress_after: Optional[DistressInt] = None
     speech_detected: Optional[bool] = None
@@ -164,7 +182,7 @@ class CheckInPatch(BaseModel):
 
 class CheckInOut(BaseModel):
     id: str
-    created_at: datetime
+    created_at: UtcTime
     distress_before: Optional[int]
     distress_after: Optional[int]
     speech_detected: Optional[bool]
@@ -203,7 +221,7 @@ class EntryFields(BaseModel):
 
 
 class EntryIn(BaseModel):
-    occurred_at: Optional[datetime] = None
+    occurred_at: Optional[UtcTime] = None
     fields: EntryFields
     text: E2EBlob
 
@@ -211,14 +229,14 @@ class EntryIn(BaseModel):
 class EntryPatch(BaseModel):
     fields: Optional[EntryFields] = None
     text: Optional[E2EBlob] = None
-    occurred_at: Optional[datetime] = None
+    occurred_at: Optional[UtcTime] = None
 
 
 class EntryOut(BaseModel):
     id: str
-    occurred_at: datetime
-    created_at: datetime
-    updated_at: datetime
+    occurred_at: UtcTime
+    created_at: UtcTime
+    updated_at: UtcTime
     fields: EntryFields
     text: E2EBlob
     # Result of the latest check-in before this entry, if there was one in the
@@ -232,7 +250,7 @@ class EntryOut(BaseModel):
 
 class InviteOut(BaseModel):
     code: str
-    expires_at: datetime
+    expires_at: UtcTime
 
 
 class RequestAccessIn(BaseModel):
@@ -242,9 +260,9 @@ class RequestAccessIn(BaseModel):
 class GrantOut(BaseModel):
     id: str
     status: str
-    created_at: datetime
-    approved_at: Optional[datetime]
-    ended_at: Optional[datetime]
+    created_at: UtcTime
+    approved_at: Optional[UtcTime]
+    ended_at: Optional[UtcTime]
     patient_id: str
     patient_name: str
     clinician_id: str
@@ -264,7 +282,7 @@ class AuditOut(Orm):
     clinician_name: str
     action: str
     resource: str
-    at: datetime
+    at: UtcTime
 
 
 # ---- safety ---------------------------------------------------------------
@@ -343,6 +361,13 @@ class HealthDayIn(BaseModel):
 
 class HealthUploadIn(BaseModel):
     days: List[HealthDayIn] = Field(max_length=400)
+
+    @field_validator("days")
+    @classmethod
+    def unique_days(cls, days: List[HealthDayIn]) -> List[HealthDayIn]:
+        if len({d.day for d in days}) != len(days):
+            raise ValueError("Send only one set of metrics per day")
+        return days
 
 
 # ---- coping coach -----------------------------------------------------------

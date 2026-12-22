@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 
-import { snapshotRolling } from '../capture/audioBuffer';
+import { snapshotRolling, useAudio } from '../capture/audioBuffer';
 import { vibrate } from '../feedback/haptics';
 import { usePrefs } from '../store/prefs';
 import { badgeMediaAvailable, type BadgeMedia, fetchBadgeMedia } from './badgeMedia';
@@ -30,17 +30,22 @@ export function takePressBadgeMedia(): Promise<BadgeMedia | null> | null {
   return p;
 }
 
+export function clearPressMedia() {
+  pressSnapshot = null;
+  pressBadge = null;
+}
+
 export function handleGesture(g: BadgeGesture, currentPath: string) {
   switch (g) {
     case 'single':
-      if (currentPath === '/checkin') return;
+      if (currentPath === '/checkin' || useAudio.getState().captureActive) return;
       pressSnapshot = snapshotRolling();
       pressBadge = badgeMediaAvailable() ? fetchBadgeMedia(usePrefs.getState().badgePhoto) : null;
       void vibrate('press');
       router.push('/checkin');
       return;
     case 'long':
-      if (currentPath === '/quicklog') return;
+      if (currentPath === '/quicklog' || useAudio.getState().captureActive) return;
       void vibrate('press');
       router.push('/quicklog');
       return;

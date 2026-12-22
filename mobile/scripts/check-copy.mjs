@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const BANNED = /\b(not real|isn'?t real|wasn'?t real|aren'?t real|weren'?t real|imagin\w*|hallucinat\w*|delusion\w*|psychotic|psychosis|paranoi\w*|crazy|in your head|made it up|symptom\w*)\b/i;
+const BANNED = /\b(not real|isn['’]?t real|wasn['’]?t real|aren['’]?t real|weren['’]?t real|imagin\w*|hallucinat\w*|delusion\w*|psychotic|psychosis|paranoi\w*|crazy|in your head|made it up|symptom\w*)\b/i;
 // The rule's own documentation in strings.ts quotes the banned phrases on purpose.
 const ALLOW_LINE = /✗|ALLOWED-EXAMPLE/;
 

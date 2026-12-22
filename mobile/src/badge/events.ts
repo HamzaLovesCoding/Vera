@@ -7,6 +7,28 @@ export type BadgeGesture = 'single' | 'double' | 'triple' | 'long';
 
 export const GESTURE_CODES: Record<number, BadgeGesture> = { 1: 'single', 2: 'double', 3: 'triple', 4: 'long' };
 
+/** Version 1 has an eight-byte payload. A fragment must never start an action. */
+export function parseButtonEvent(bytes: Uint8Array) {
+  if (bytes.length !== 8 || bytes[0] !== 1 || !GESTURE_CODES[bytes[1]]) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return { code: bytes[1], seq: view.getUint16(2, true), uptime: view.getUint32(4, true) };
+}
+
+export class BadgeEventTracker {
+  private last = new Map<string, { seq: number; uptime: number }>();
+
+  accept(id: string, bytes: Uint8Array): BadgeGesture | null {
+    const event = parseButtonEvent(bytes);
+    if (!event) return null;
+    const previous = this.last.get(id);
+    // Reconnects can replay the last notification. A reboot may reuse its
+    // sequence number with a different event timestamp.
+    if (previous?.seq === event.seq && previous.uptime === event.uptime) return null;
+    this.last.set(id, event);
+    return GESTURE_CODES[event.code];
+  }
+}
+
 type Listener = (g: BadgeGesture, source: 'simulator' | 'ble') => void;
 const listeners = new Set<Listener>();
 

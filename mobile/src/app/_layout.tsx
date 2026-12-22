@@ -109,26 +109,28 @@ export default function RootLayout() {
           >
             <Stack.Screen name="index" options={{ headerShown: false }} />
             <Stack.Screen name="welcome" options={{ headerShown: false }} />
-            <Stack.Screen name="home" options={{ headerShown: false }} />
             <Stack.Screen name="login" options={{ title: S.auth.signIn }} />
             <Stack.Screen name="register" options={{ title: S.auth.createAccount }} />
-            <Stack.Screen name="setup-contact" options={{ title: S.setupContact.title }} />
-            <Stack.Screen name="checkin" options={{ title: S.checkin.title, gestureEnabled: false }} />
-            <Stack.Screen name="quicklog" options={{ title: S.quicklog.title }} />
-            <Stack.Screen name="journal/index" options={{ title: S.journal.title }} />
-            <Stack.Screen name="journal/[id]" options={{ title: S.journal.editTitle }} />
-            <Stack.Screen name="safety/text" options={{ title: S.safety.textTitle, presentation: 'fullScreenModal', headerShown: false }} />
             <Stack.Screen name="safety/call" options={{ title: S.safety.callTitle, presentation: 'fullScreenModal', headerShown: false }} />
             <Stack.Screen name="support" options={{ presentation: 'fullScreenModal', headerShown: false }} />
-            <Stack.Screen name="settings/index" options={{ title: S.settings.title }} />
-            <Stack.Screen name="settings/contact" options={{ title: S.settings.contact }} />
-            <Stack.Screen name="settings/clinicians" options={{ title: S.clinicians.title }} />
-            <Stack.Screen name="settings/audit" options={{ title: S.audit.title }} />
-            <Stack.Screen name="settings/health" options={{ title: S.health.title }} />
-            <Stack.Screen name="settings/badge" options={{ title: S.badge.connectTitle }} />
-            <Stack.Screen name="settings/voice" options={{ title: S.voice.title }} />
-            <Stack.Screen name="settings/transcription" options={{ title: S.transcription.title }} />
-            <Stack.Screen name="settings/demo" options={{ title: S.demo.title }} />
+            <Stack.Protected guard={signedIn}>
+              <Stack.Screen name="home" options={{ headerShown: false }} />
+              <Stack.Screen name="setup-contact" options={{ title: S.setupContact.title }} />
+              <Stack.Screen name="checkin" options={{ title: S.checkin.title, gestureEnabled: false }} />
+              <Stack.Screen name="quicklog" options={{ title: S.quicklog.title }} />
+              <Stack.Screen name="journal/index" options={{ title: S.journal.title }} />
+              <Stack.Screen name="journal/[id]" options={{ title: S.journal.editTitle }} />
+              <Stack.Screen name="safety/text" options={{ title: S.safety.textTitle, presentation: 'fullScreenModal', headerShown: false }} />
+              <Stack.Screen name="settings/index" options={{ title: S.settings.title }} />
+              <Stack.Screen name="settings/contact" options={{ title: S.settings.contact }} />
+              <Stack.Screen name="settings/clinicians" options={{ title: S.clinicians.title }} />
+              <Stack.Screen name="settings/audit" options={{ title: S.audit.title }} />
+              <Stack.Screen name="settings/health" options={{ title: S.health.title }} />
+              <Stack.Screen name="settings/badge" options={{ title: S.badge.connectTitle }} />
+              <Stack.Screen name="settings/voice" options={{ title: S.voice.title }} />
+              <Stack.Screen name="settings/transcription" options={{ title: S.transcription.title }} />
+              <Stack.Screen name="settings/demo" options={{ title: S.demo.title }} />
+            </Stack.Protected>
           </Stack>
         </>
       )}

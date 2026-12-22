@@ -125,3 +125,17 @@ def test_commanding_voice_theme_and_shift_flag():
 
     steady = ml_client.InsightsInput(window_days=60, entries=earlier + [entry(i, "commenting voice") for i in range(8)], checkins=[], health=[])
     assert not any("Shift toward" in f.title for f in ml_mocks.get_insights("p", steady).baseline_flags)
+
+
+def test_language_guard_recognises_smart_apostrophes():
+    for word in ("isn’t", "wasn’t", "aren’t", "weren’t"):
+        assert not ml_client.language_ok(f"{word} real")
+
+
+def test_unapproved_ml_suggestion_is_dropped(monkeypatch):
+    ctx = ml_client.CopingContext(hour=9)
+    response = ml_mocks.suggest_coping(None, ["hum"], ctx)
+    assert response.strategy == "hum"
+    monkeypatch.setattr(settings, "use_mock_ml", False)
+    monkeypatch.setattr(ml_client, "_post", lambda *args: response)
+    assert ml_client.suggest_coping(None, [], ctx).strategy is None

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, AppState, Easing, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 
@@ -31,16 +32,52 @@ export function CancelWindow({
   const progress = useState(() => new Animated.Value(1))[0];
   const beat = useState(() => new Animated.Value(1))[0];
 
-  useEffect(() => {
-    const t = setInterval(() => setLeft((n) => n - 1), 1000);
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: CANCEL_WINDOW_SECONDS * 1000,
-      easing: Easing.linear,
-      useNativeDriver: false, // animates width
-    }).start();
-    return () => clearInterval(t);
-  }, [progress]);
+  useFocusEffect(
+    useCallback(() => {
+      let timer: ReturnType<typeof setInterval> | undefined;
+      function stop() {
+        clearInterval(timer);
+        timer = undefined;
+        progress.stopAnimation();
+      }
+      function sync() {
+        stop();
+        if (fired.current || AppState.currentState !== 'active') return;
+        // Returning from another route or the lock screen restores all five seconds.
+        let remaining = CANCEL_WINDOW_SECONDS;
+        setLeft(remaining);
+        progress.setValue(1);
+        Animated.timing(progress, {
+          toValue: 0,
+          duration: CANCEL_WINDOW_SECONDS * 1000,
+          easing: Easing.linear,
+          useNativeDriver: false,
+        }).start();
+        const tick = setInterval(() => {
+          if (timer !== tick || fired.current || AppState.currentState !== 'active') return;
+          setLeft(--remaining);
+          if (remaining === 0) {
+            fired.current = true;
+            stop();
+            onElapsed();
+          }
+        }, 1000);
+        timer = tick;
+      }
+      const sub = AppState.addEventListener('change', sync);
+      sync();
+      return () => {
+        sub.remove();
+        stop();
+      };
+    }, [onElapsed, progress]),
+  );
+
+  function cancel() {
+    if (fired.current) return;
+    fired.current = true;
+    onCancel();
+  }
 
   useEffect(() => {
     // A soft beat on each second so the countdown is felt, not just read.
@@ -48,11 +85,7 @@ export function CancelWindow({
       Animated.timing(beat, { toValue: 1.08, duration: 140, useNativeDriver: true }),
       Animated.spring(beat, { toValue: 1, useNativeDriver: true, speed: 20, bounciness: 8 }),
     ]).start();
-    if (left <= 0 && !fired.current) {
-      fired.current = true;
-      onElapsed();
-    }
-  }, [left, onElapsed, beat]);
+  }, [left, beat]);
 
   const n = Math.max(left, 0);
   return (
@@ -85,7 +118,7 @@ export function CancelWindow({
           {detail}
         </Body>
       </View>
-      <Button big icon="close" label={S.safety.cancelBig} variant="secondary" onPress={onCancel} />
+      <Button big icon="close" label={S.safety.cancelBig} variant="secondary" onPress={cancel} />
     </SafeAreaView>
   );
 }

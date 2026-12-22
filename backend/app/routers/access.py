@@ -105,6 +105,7 @@ def _patient_grant(db: Session, user: User, grant_id: str) -> AccessGrant:
 def approve(
     grant_id: str, body: ApproveIn, user: User = Depends(require_patient), db: Session = Depends(get_db)
 ) -> GrantOut:
+    db.refresh(user, with_for_update=True)
     g = _patient_grant(db, user, grant_id)
     if g.status != "pending":
         raise HTTPException(409, f"This request is already {g.status}")
@@ -126,6 +127,7 @@ def approve(
 
 @router.post("/access/grants/{grant_id}/deny", response_model=GrantOut)
 def deny(grant_id: str, user: User = Depends(require_patient), db: Session = Depends(get_db)) -> GrantOut:
+    db.refresh(user, with_for_update=True)
     g = _patient_grant(db, user, grant_id)
     if g.status != "pending":
         raise HTTPException(409, f"This request is already {g.status}")
@@ -137,6 +139,7 @@ def deny(grant_id: str, user: User = Depends(require_patient), db: Session = Dep
 
 @router.post("/access/grants/{grant_id}/revoke", response_model=GrantOut)
 def revoke(grant_id: str, user: User = Depends(require_patient), db: Session = Depends(get_db)) -> GrantOut:
+    db.refresh(user, with_for_update=True)
     g = _patient_grant(db, user, grant_id)
     if g.status not in ("active", "pending"):
         raise HTTPException(409, f"This access is already {g.status}")

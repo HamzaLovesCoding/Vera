@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 import ml_client
 from ..db import get_db
-from ..models import CheckIn, JournalEntry, User, utcnow
+from ..models import CheckIn, InsightsCache, JournalEntry, User, utcnow
 from ..schemas import E2EBlob, EntryIn, EntryOut, EntryPatch, ExtractIn, TranscribeIn
 from ..security import require_patient
 from .checkins import _out as checkin_out
@@ -84,6 +84,7 @@ def _latest_checkin(db: Session, patient_id: str, at) -> Optional[CheckIn]:
 
 @router.post("/entries", response_model=EntryOut, status_code=201)
 def create(body: EntryIn, user: User = Depends(require_patient), db: Session = Depends(get_db)) -> EntryOut:
+    db.refresh(user, with_for_update=True)
     check_key_version(user, body.text.key_version)
     now = utcnow()
     occurred = body.occurred_at or now
@@ -100,6 +101,7 @@ def create(body: EntryIn, user: User = Depends(require_patient), db: Session = D
         e2e_key_version=body.text.key_version,
     )
     db.add(e)
+    db.query(InsightsCache).filter_by(patient_id=user.id).delete()
     db.commit()
     return _out(e)
 
@@ -127,6 +129,7 @@ def _own(db: Session, user: User, entry_id: str) -> JournalEntry:
 def patch(
     entry_id: str, body: EntryPatch, user: User = Depends(require_patient), db: Session = Depends(get_db)
 ) -> EntryOut:
+    db.refresh(user, with_for_update=True)
     e = _own(db, user, entry_id)
     if body.fields is not None:
         e.fields = body.fields.model_dump()
@@ -135,13 +138,17 @@ def patch(
         e.e2e_ciphertext, e.e2e_nonce, e.e2e_key_version = body.text.ciphertext, body.text.nonce, body.text.key_version
     if body.occurred_at is not None:
         e.occurred_at = body.occurred_at
+        e.checkin = _latest_checkin(db, user.id, e.occurred_at)
     e.updated_at = utcnow()
+    db.query(InsightsCache).filter_by(patient_id=user.id).delete()
     db.commit()
     return _out(e)
 
 
 @router.delete("/entries/{entry_id}", status_code=204)
 def delete(entry_id: str, user: User = Depends(require_patient), db: Session = Depends(get_db)) -> Response:
+    db.refresh(user, with_for_update=True)
     db.delete(_own(db, user, entry_id))
+    db.query(InsightsCache).filter_by(patient_id=user.id).delete()
     db.commit()
     return Response(status_code=204)

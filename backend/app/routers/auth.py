@@ -69,16 +69,16 @@ def me(user: User = Depends(current_user)) -> User:
 def update_settings(body: SettingsIn, user: User = Depends(current_user), db: Session = Depends(get_db)) -> User:
     if user.role != "patient":
         raise HTTPException(403, "Only patients have these settings")
+    db.refresh(user, with_for_update=True)
     if body.analysis_enabled is not None:
         user.analysis_enabled = body.analysis_enabled
-        if not body.analysis_enabled:
-            # Turning analysis off also removes anything the insights service produced.
-            db.query(InsightsCache).filter_by(patient_id=user.id).delete()
     if body.health_sharing_enabled is not None:
         user.health_sharing_enabled = body.health_sharing_enabled
         if not body.health_sharing_enabled:
             # Stopping sharing deletes every synced health day, not just future syncs.
             db.query(HealthDaily).filter_by(patient_id=user.id).delete()
+    if body.analysis_enabled is False or body.health_sharing_enabled is False:
+        db.query(InsightsCache).filter_by(patient_id=user.id).delete()
     db.commit()
     return user
 

@@ -22,7 +22,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } catch {
     throw new ApiError(0, "network");
   }
-  if (res.status === 401 && token) useSession.getState().clear();
+  if (res.status === 401 && token && token === useSession.getState().token) useSession.getState().clear();
   if (!res.ok) {
     let detail = res.statusText;
     try {

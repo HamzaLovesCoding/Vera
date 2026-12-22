@@ -17,6 +17,7 @@ import {
 import { Platform } from 'react-native';
 
 import { api } from '../api/client';
+import { useSession } from '../store/session';
 import type { HealthDay } from '../api/types';
 
 const SLEEP = 'HKCategoryTypeIdentifierSleepAnalysis' as const;
@@ -87,7 +88,9 @@ export async function readHealthDays(days = 30): Promise<HealthDay[]> {
 }
 
 export async function syncHealth(days = 30): Promise<number> {
+  const token = useSession.getState().token;
   const rows = await readHealthDays(days);
+  if (!token || token !== useSession.getState().token) throw new Error('session_changed');
   if (rows.length) await api.post('/health/daily', { days: rows });
   return rows.length;
 }

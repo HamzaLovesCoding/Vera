@@ -1,5 +1,3 @@
-import { router } from 'expo-router';
-
 import { usePrefs } from '../store/prefs';
 import { useSession } from '../store/session';
 
@@ -14,12 +12,12 @@ export class ApiError extends Error {
   }
 }
 
-type Opts = { mock?: 'audio' | 'reflection'; mockVision?: boolean; auth?: boolean };
+type Opts = { mock?: 'audio' | 'reflection'; mockVision?: boolean; auth?: false | string; timeoutMs?: number };
 
 async function request<T>(method: string, path: string, body?: unknown, opts: Opts = {}): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = useSession.getState().token;
-  if (token && opts.auth !== false) headers.Authorization = `Bearer ${token}`;
+  const token = opts.auth ?? useSession.getState().token;
+  if (token) headers.Authorization = `Bearer ${token}`;
 
   // Demo tools: ask the mock ML for a specific scenario. Ignored by real models.
   const prefs = usePrefs.getState();
@@ -27,17 +25,21 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Op
   if (scenario) headers['X-Mock-Scenario'] = scenario;
   if (opts.mockVision && prefs.mockVision) headers['X-Mock-Vision'] = prefs.mockVision;
 
+  const controller = new AbortController();
+  const timeout = opts.timeoutMs ? setTimeout(() => controller.abort(), opts.timeoutMs) : undefined;
   let res: Response;
   try {
-    res = await fetch(API_URL + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(API_URL + path, {
+      method, headers, signal: controller.signal,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
   } catch {
     throw new ApiError(0, 'network');
+  } finally {
+    clearTimeout(timeout);
   }
-  if (res.status === 401 && token) {
-    // Token expired (they last 12 hours) or account deleted elsewhere: back to sign-in
-    // rather than leaving a screen that looks like a network problem.
+  if (res.status === 401 && token && token === useSession.getState().token) {
     await useSession.getState().signOut();
-    router.replace('/welcome');
   }
   if (!res.ok) {
     let detail = res.statusText;

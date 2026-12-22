@@ -20,8 +20,8 @@
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { File } from 'expo-file-system';
-import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { api } from '../api/client';
@@ -35,7 +35,7 @@ import type {
   VisionResult,
 } from '../api/types';
 import { takePressBadgeMedia, takePressSnapshot } from '../badge/actions';
-import { isNoisy, startCapture, stopCapture, useAudio } from '../capture/audioBuffer';
+import { isNoisy, startCapture, stopCapture } from '../capture/audioBuffer';
 import { S } from '../copy/strings';
 import { b64Standard } from '../crypto/e2e';
 import { encryptForSave } from '../crypto/keys';
@@ -54,7 +54,7 @@ const LOW_CONFIDENCE = 0.5;
 const PLACEHOLDER_JPEG =
   '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
 
-type Phase = 'before' | 'photo' | 'results' | 'breathing' | 'idea' | 'grounding' | 'idea_breathing' | 'helped' | 'after' | 'done';
+type Phase = 'before' | 'photo' | 'results' | 'breathing' | 'idea' | 'grounding' | 'idea_breathing' | 'helped' | 'after' | 'done' | 'saveFailed';
 type AudioState =
   | { kind: 'listening'; secondsLeft: number }
   | { kind: 'checking' }
@@ -87,19 +87,30 @@ export default function CheckIn() {
   const [spoken, setSpoken] = useState<SpeakResult>('off');
   const [saveWords, setSaveWords] = useState(false);
   const [saving, setSaving] = useState(false);
-  const started = useRef(false);
+  const focused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      return () => {
+        focused.current = false;
+        stopSpeaking();
+      };
+    }, []),
+  );
 
   // ---- audio: starts the moment the screen opens --------------------------
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    const snapshot = takePressSnapshot();
-    const badge = takePressBadgeMedia();
-    if (badge && prefs.badgePhoto) badgePhoto.current = 'pending';
+    const owner = Symbol('checkin');
     const seconds = prefs.shortCapture ? 5 : 15;
     let t: ReturnType<typeof setInterval> | undefined;
     let cancelled = false;
     void (async () => {
+      // A strict-mode cleanup can run before the effect is mounted again. Consume the press only once.
+      await Promise.resolve();
+      if (cancelled) return;
+      const snapshot = takePressSnapshot();
+      const badge = takePressBadgeMedia();
+      if (badge && prefs.badgePhoto) badgePhoto.current = 'pending';
       const media = badge ? await badge : null;
       if (cancelled) return;
       badgePhoto.current = media?.jpegB64 ? 'yes' : 'no';
@@ -111,13 +122,12 @@ export default function CheckIn() {
         return;
       }
       // Ask first: if the permission dialog opened mid-countdown it would eat the listening window.
-      const perm = await requestRecordingPermissionsAsync();
+      const perm = await requestRecordingPermissionsAsync().catch(() => null);
       if (cancelled) return;
-      if (!perm.granted) {
+      if (!perm?.granted || !startCapture(owner)) {
         setAudio({ kind: 'no_mic' });
         return;
       }
-      startCapture();
       setAudio({ kind: 'listening', secondsLeft: seconds });
       let left = seconds;
       t = setInterval(() => {
@@ -127,7 +137,7 @@ export default function CheckIn() {
           return;
         }
         clearInterval(t);
-        const wav = stopCapture();
+        const wav = stopCapture(owner);
         if (wav) void analyzeAudio(wav);
         else setAudio({ kind: 'no_mic' });
       }, 1000);
@@ -135,8 +145,7 @@ export default function CheckIn() {
     return () => {
       cancelled = true;
       if (t) clearInterval(t);
-      if (useAudio.getState().captureActive) stopCapture();
-      stopSpeaking();
+      stopCapture(owner);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -171,11 +180,12 @@ export default function CheckIn() {
         { mock: 'audio' },
       );
       setAudio({ kind: 'done', audio: r.audio, context: r.context, unavailable: r.unavailable, noisy });
+      if (!focused.current) return;
       void vibrate(hapticFor(r.audio, r.context));
       void speakIfEnabled(spokenSummary(r.audio, r.context)).then(setSpoken);
     } catch {
       setAudio({ kind: 'done', audio: null, context: null, unavailable: ['audio'], noisy });
-      void vibrate('unclear');
+      if (focused.current) void vibrate('unclear');
     }
   }
 
@@ -211,12 +221,14 @@ export default function CheckIn() {
             ? { strategy: idea.strategy, x: idea.x, propensity: idea.propensity, hour: c.hour, tried, rating: tried ? rating : null }
             : null,
         transcript: saveWords && a?.audio?.transcript ? encryptForSave(a.audio.transcript, 'checkin') : null,
-      });
+      }, { timeoutMs: 15000 });
+      setPhase('done');
     } catch {
-      // A failed save shouldn't block someone who is mid-distress; they still saw the results.
+      // A timeout can mean the server saved it but the response never arrived.
+      setPhase('saveFailed');
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
-    setPhase('done');
   }
 
   function afterBefore(): Phase {
@@ -274,7 +286,7 @@ export default function CheckIn() {
 
   if (phase === 'grounding') {
     const objs =
-      vision.kind === 'done' && vision.vision && vision.vision.confidence >= LOW_CONFIDENCE
+      vision.kind === 'done' && vision.vision?.models_agree && vision.vision.confidence >= LOW_CONFIDENCE
         ? vision.vision.objects.filter((o) => o.confidence >= 0.6 && o.label !== 'person').map((o) => o.label)
         : [];
     return (
@@ -373,13 +385,13 @@ export default function CheckIn() {
     );
   }
 
-  if (phase === 'done') {
+  if (phase === 'done' || phase === 'saveFailed') {
     return (
       <Screen style={{ justifyContent: 'center' }}>
         <View style={{ alignItems: 'center', marginBottom: space.md }}>
           <VeraMark size={168} animated />
         </View>
-        <Title center>{S.checkin.saved}</Title>
+        <Title center>{phase === 'done' ? S.checkin.saved : S.checkin.saveUnconfirmed}</Title>
         <Button label={S.done} onPress={() => router.replace('/home')} />
       </Screen>
     );

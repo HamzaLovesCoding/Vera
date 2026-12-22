@@ -7,7 +7,9 @@ import { BleManager, Device, State, Subscription } from 'react-native-ble-plx';
 import { create } from 'zustand';
 
 import { b64Standard, b64StandardDecode } from '../crypto/e2e';
-import { emitBadgeGesture, GESTURE_CODES } from './events';
+import { BadgeEventTracker, emitBadgeGesture } from './events';
+
+export { parseButtonEvent } from './events';
 
 export const VERA_SERVICE = '7e5a0001-6c1f-4d6b-9a2e-5b8f3c1d0e01';
 export const BUTTON_EVENT_CHAR = '7e5a0002-6c1f-4d6b-9a2e-5b8f3c1d0e01';
@@ -47,7 +49,10 @@ export const useBadgeBle = create<BleState>(() => ({ status: 'idle', deviceName:
 let manager: BleManager | null = null;
 let device: Device | null = null;
 let buttonSub: Subscription | null = null;
-let lastSeq = -1;
+let disconnectSub: Subscription | null = null;
+let connecting: string | null = null;
+let generation = 0;
+const events = new BadgeEventTracker();
 
 function mgr(): BleManager {
   if (!manager) manager = new BleManager();
@@ -64,33 +69,31 @@ async function androidPermissions(): Promise<boolean> {
 }
 
 export async function scanForBadges(): Promise<'ok' | 'off' | 'denied'> {
+  if (connecting || device) return 'ok';
+  const scan = ++generation;
   if (!(await androidPermissions())) return 'denied';
   const state = await mgr().state();
+  if (scan !== generation) return 'ok';
   if (state !== State.PoweredOn) return 'off';
   useBadgeBle.setState({ status: 'scanning', found: [] });
   await mgr().startDeviceScan([VERA_SERVICE], null, (err, d) => {
-    if (err || !d) return;
+    if (scan !== generation || err || !d) return;
     const found = useBadgeBle.getState().found;
     if (!found.some((f) => f.id === d.id)) {
       useBadgeBle.setState({ found: [...found, { id: d.id, name: d.name || d.localName || 'Vera badge' }] });
     }
   });
   setTimeout(() => {
-    void mgr().stopDeviceScan();
+    if (scan !== generation) return;
+    void mgr().stopDeviceScan().catch(() => {});
     if (useBadgeBle.getState().status === 'scanning') useBadgeBle.setState({ status: 'idle' });
   }, 12000);
   return 'ok';
 }
 
-/** Button Event payload: [version=1][event code][seq lo][seq hi][uptime ms u32 LE] */
-export function parseButtonEvent(bytes: Uint8Array): { code: number; seq: number } | null {
-  if (bytes.length < 4 || bytes[0] !== 1) return null;
-  return { code: bytes[1], seq: bytes[2] | (bytes[3] << 8) };
-}
-
 /** Status payload: [version=1][firmware major][firmware minor][flags: bit0 mic, bit1 camera, bit2 charging] */
 export function parseStatus(bytes: Uint8Array): Omit<BadgeInfo, 'battery'> | null {
-  if (bytes.length < 4 || bytes[0] !== 1) return null;
+  if (bytes.length !== 4 || bytes[0] !== 1) return null;
   return {
     firmware: `${bytes[1]}.${bytes[2]}`,
     hasMic: (bytes[3] & 1) !== 0,
@@ -126,11 +129,13 @@ async function readInfo(): Promise<BadgeInfo | null> {
 
 /** Where to fetch the badge's camera frame and sound, or null if this badge has none. */
 export async function readBadgeMedia(): Promise<{ url: string; token: string; key: Uint8Array | null } | null> {
+  const link = generation;
   const url = await readChar(VERA_SERVICE, MEDIA_URL_CHAR);
   const href = url ? ascii(url) : '';
   if (!/^http:\/\/[\w.-]+(:\d+)?$/.test(href)) return null; // only a LAN address the badge itself reports
   const token = await readChar(VERA_SERVICE, MEDIA_TOKEN_CHAR);
   const key = await readChar(VERA_SERVICE, MEDIA_KEY_CHAR);
+  if (generation !== link || !device) return null;
   return { url: href, token: token ? ascii(token) : '', key: key && key.length === 32 ? key : null };
 }
 
@@ -138,36 +143,60 @@ export function badgeConnected(): boolean {
   return device !== null;
 }
 
+function linkInUse(id: string) {
+  return connecting === id || device?.id === id;
+}
+
 export async function connectBadge(id: string, name: string) {
-  await mgr().stopDeviceScan();
+  if (connecting || device) return;
+  const attempt = ++generation;
+  connecting = id;
   useBadgeBle.setState({ status: 'connecting' });
   try {
-    device = await mgr().connectToDevice(id, { autoConnect: false });
-    await device.discoverAllServicesAndCharacteristics();
-    lastSeq = -1;
-    buttonSub = device.monitorCharacteristicForService(VERA_SERVICE, BUTTON_EVENT_CHAR, (err, ch) => {
-      if (err || !ch?.value) return;
-      const ev = parseButtonEvent(b64StandardDecode(ch.value));
-      if (!ev || ev.seq === lastSeq) return; // badge may resend after a reconnect
-      lastSeq = ev.seq;
-      const g = GESTURE_CODES[ev.code];
+    await mgr().stopDeviceScan();
+    if (attempt !== generation) return;
+    const connected = await mgr().connectToDevice(id, { autoConnect: false });
+    if (attempt !== generation) {
+      if (!linkInUse(id)) await mgr().cancelDeviceConnection(id);
+      return;
+    }
+    connecting = null;
+    device = connected;
+    await connected.discoverAllServicesAndCharacteristics();
+    if (device !== connected) return;
+    buttonSub = connected.monitorCharacteristicForService(VERA_SERVICE, BUTTON_EVENT_CHAR, (err, ch) => {
+      if (device !== connected || err || !ch?.value) return;
+      const g = events.accept(id, b64StandardDecode(ch.value));
       if (g) emitBadgeGesture(g, 'ble');
     });
-    device.onDisconnected(() => {
-      buttonSub?.remove();
-      device = null;
-      useBadgeBle.setState({ status: 'idle', deviceName: null, info: null });
+    disconnectSub = connected.onDisconnected(() => {
+      if (device === connected) clearLink();
     });
-    useBadgeBle.setState({ status: 'connected', deviceName: name, info: await readInfo() });
+    const info = await readInfo();
+    if (device === connected) useBadgeBle.setState({ status: 'connected', deviceName: name, info });
   } catch {
-    device = null;
-    useBadgeBle.setState({ status: 'idle', deviceName: null, info: null });
+    if (attempt !== generation) return;
+    await disconnectBadge();
     throw new Error('connect_failed');
   }
 }
 
+function clearLink() {
+  generation++;
+  connecting = null;
+  device = null;
+  buttonSub?.remove();
+  disconnectSub?.remove();
+  buttonSub = disconnectSub = null;
+  useBadgeBle.setState(useBadgeBle.getInitialState());
+}
+
 export async function disconnectBadge() {
-  if (device) await mgr().cancelDeviceConnection(device.id);
+  const id = device?.id ?? connecting;
+  const scanning = useBadgeBle.getState().status === 'scanning';
+  clearLink();
+  if (scanning) await mgr().stopDeviceScan().catch(() => {});
+  if (id) await mgr().cancelDeviceConnection(id).catch(() => {});
 }
 
 async function writeHaptic(bytes: number[]) {

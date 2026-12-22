@@ -186,7 +186,7 @@ def real_ml(monkeypatch):
         if request.url.path == "/v1/rate_coping":
             return httpx.Response(200, json={"model": {"dim": 9, "n": 1}})
         if request.url.path == "/v1/enroll_voice":
-            return httpx.Response(200, json={"voiceprint": [0.1, 0.2], "windows": 3, "consistency": 0.9})
+            return httpx.Response(200, json={"voiceprint": [0.1, 0.2] * 96, "windows": 3, "consistency": 0.9})
         if request.url.path == "/v1/analyze_audio":
             return httpx.Response(200, json={"speech_detected": False, "transcript": "", "source_label": "none",
                                              "own_voice": False, "confidence": 0.9})
@@ -205,9 +205,9 @@ def test_real_mode_payloads(real_ml):
     path, body = real_ml[0]
     assert path == "/v1/suggest_coping" and body["approved"] == ["hum"] and body["context"]["hour"] == 20
     assert ml_client.rate_coping({"dim": 9}, "hum", [1.0] * 9, "helped").model == {"dim": 9, "n": 1}
-    assert ml_client.enroll_voice(b"\x00").voiceprint == [0.1, 0.2]
-    ml_client.analyze_audio(b"\x00", "audio/wav", voiceprint=[0.1, 0.2])
-    assert real_ml[-1][1]["voiceprint"] == [0.1, 0.2]
+    assert ml_client.enroll_voice(b"\x00").voiceprint == [0.1, 0.2] * 96
+    ml_client.analyze_audio(b"\x00", "audio/wav", voiceprint=[0.1, 0.2] * 96)
+    assert real_ml[-1][1]["voiceprint"] == [0.1, 0.2] * 96
     ml_client.analyze_audio(b"\x00", "audio/wav")
     assert "voiceprint" not in real_ml[-1][1]
 
@@ -225,3 +225,45 @@ def test_reach_out_needs_a_trusted_contact(patient, clinician):
     patient.delete("/safety/contacts")
     clinician.put(f"/clinician/patients/{patient.id}/toolkit", json={"approved": []})
     assert patient.post("/coping/suggest", json={"hour": 12}).json()["strategy"] is None
+
+
+@pytest.mark.parametrize("operation", ["suggest", "rate"])
+def test_clinician_change_during_coaching_wins(patient, clinician, monkeypatch, operation):
+    connect(patient, clinician)
+    url = f"/clinician/patients/{patient.id}/toolkit"
+    clinician.put(url, {"approved": ["hum"]})
+    original = getattr(ml_client, operation + "_coping")
+
+    def racing(*args):
+        assert clinician.put(url, {"approved": []}).status_code == 200
+        return original(*args)
+
+    monkeypatch.setattr(ml_client, operation + "_coping", racing)
+    s = patient.post("/coping/suggest", {"hour": 10}).json()
+    if operation == "suggest":
+        assert s["strategy"] is None and s["propensity"] is None
+    else:
+        rating = {"strategy": "hum", "x": s["x"], "rating": "helped"}
+        assert patient.post("/checkins", {"coping": rating}).status_code == 201
+        assert _profile(patient.id)["model"]["counts"]["hum"] == 1
+    assert _profile(patient.id)["approved"] == []
+
+
+@pytest.mark.parametrize("length,last", [(191, 0.), (193, 0.), (192, float("nan")), (192, "1"), (192, True)])
+def test_bad_enrollment_response_keeps_previous_voice(patient, monkeypatch, length, last):
+    assert patient.post("/voice/enroll", {"audio_b64": _wav(10)}).status_code == 200
+    with SessionLocal() as db:
+        before = db.get(VoicePrint, patient.id).data
+    monkeypatch.setattr(settings, "use_mock_ml", False)
+    payload = {"voiceprint": [0.] * (length - 1) + [last], "windows": 3, "consistency": 0.9}
+
+    class MalformedResponse(httpx.Response):
+        def json(self):
+            return payload
+
+    real_client = httpx.Client
+    transport = httpx.MockTransport(lambda req: MalformedResponse(200))
+    monkeypatch.setattr(ml_client.httpx, "Client", lambda **kw: real_client(transport=transport, **kw))
+    assert patient.post("/voice/enroll", {"audio_b64": _wav(10)}).status_code == 503
+    with SessionLocal() as db:
+        assert db.get(VoicePrint, patient.id).data == before

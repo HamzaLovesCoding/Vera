@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar,
   CartesianGrid,
@@ -18,7 +18,7 @@ import {
 import { api, ApiError } from "@/lib/api";
 import { C } from "@/lib/copy";
 import { decryptText, openEnvelope } from "@/lib/e2e";
-import { fmtDateTime } from "@/lib/format";
+import { fmtDateTime, weekStart } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { Insights, Reflection, Summary } from "@/lib/types";
 import { ToolkitCard, WhatHelped } from "./CopingCards";
@@ -37,20 +37,16 @@ const tooltip = {
 } as const;
 const legend = { iconType: "circle" as const, iconSize: 8, wrapperStyle: { fontSize: 13, color: "#556273", paddingTop: 8 } };
 
-function weekStart(d: Date): string {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); // Monday
-  return x.toISOString().slice(0, 10);
-}
 const label = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
+
+type InsightResponse = { enabled: boolean; insights: Insights | null; stale?: boolean };
 
 export function PatientView() {
   const { id } = useParams<{ id: string }>();
   const identity = useSession((s) => s.identity);
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [insights, setInsights] = useState<{ enabled: boolean; insights: Insights | null } | null>(null);
+  const [insights, setInsights] = useState<InsightResponse | null>(null);
   const [reflections, setReflections] = useState<{ r: Reflection; text: string | null }[] | null>(null);
   const [revoked, setRevoked] = useState(false);
   const onRevoked = useCallback(() => setRevoked(true), []);
@@ -63,15 +59,24 @@ export function PatientView() {
 
   const loadSummary = useCallback(() => api.get<Summary>(`/clinician/patients/${id}/summary?days=60`).then(setSummary).catch(guard), [id, guard]);
   const [insightsFailed, setInsightsFailed] = useState(false);
+  const insightRequest = useRef(0);
   const loadInsights = useCallback(
-    (refresh = false) =>
-      api
-        .get<{ enabled: boolean; insights: Insights | null }>(`/clinician/patients/${id}/insights${refresh ? "?refresh=true" : ""}`)
+    (refresh = false) => {
+      const request = ++insightRequest.current;
+      return api
+        .get<InsightResponse>(`/clinician/patients/${id}/insights${refresh ? "?refresh=true" : ""}`)
         .then((r) => {
+          if (request !== insightRequest.current) return;
           setInsights(r);
           setInsightsFailed(false);
         })
-        .catch((e) => (e instanceof ApiError && e.status === 403 ? setRevoked(true) : setInsightsFailed(true))),
+        .catch((e) => {
+          if (request !== insightRequest.current) return;
+          if (e instanceof ApiError && e.status === 403) return setRevoked(true);
+          setInsights(null);
+          setInsightsFailed(true);
+        });
+    },
     [id],
   );
 
@@ -203,14 +208,18 @@ export function PatientView() {
       <Notice />
 
       <Card title={C.flags} help={C.flagsHelp}>
-        {insightsFailed && !insights ? (
-          <p>{C.insightsUnavailable}</p>
+        {insightsFailed ? (
+          <>
+            <p role="alert">{C.insightsUnavailable}</p>
+            <Button variant="secondary" onClick={() => void loadInsights(true)}>{C.refresh}</Button>
+          </>
         ) : !insights ? (
           <p className="text-muted">{C.loading}</p>
         ) : !insights.enabled ? (
           <p>{C.analysisOff}</p>
         ) : (
           <>
+            {insights.stale ? <p role="alert">{C.insightsStale}</p> : null}
             {insights.insights?.baseline_flags.length ? (
               <ul className="flex flex-col border-t border-hairline">
                 {insights.insights.baseline_flags.map((f) => (

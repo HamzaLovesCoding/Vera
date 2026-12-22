@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 import ml_client
 from ..db import get_db
-from ..models import CheckIn, User, utcnow
+from ..models import CheckIn, InsightsCache, User, utcnow
 from ..schemas import AnalyzeIn, CheckInIn, CheckInOut, CheckInPatch, E2EBlob
 from ..security import require_patient
 from .coping import learn_from_rating
@@ -104,12 +104,14 @@ def create(body: CheckInIn, user: User = Depends(require_patient), db: Session =
         created_at=body.occurred_at or utcnow(),
         data=body.model_dump(exclude={"occurred_at", "transcript"}),
     )
+    db.refresh(user, with_for_update=True)
     if body.transcript:
         check_key_version(user, body.transcript.key_version)
         c.e2e_ciphertext = body.transcript.ciphertext
         c.e2e_nonce = body.transcript.nonce
         c.e2e_key_version = body.transcript.key_version
     db.add(c)
+    db.query(InsightsCache).filter_by(patient_id=user.id).delete()
     db.commit()
     cp = body.coping
     if cp and cp.rating:
@@ -134,16 +136,20 @@ def _own(db: Session, user: User, checkin_id: str) -> CheckIn:
 def patch(
     checkin_id: str, body: CheckInPatch, user: User = Depends(require_patient), db: Session = Depends(get_db)
 ) -> CheckInOut:
+    db.refresh(user, with_for_update=True)
     c = _own(db, user, checkin_id)
     data = dict(c.data)
     data.update(body.model_dump(exclude_none=True))
     c.data = data
+    db.query(InsightsCache).filter_by(patient_id=user.id).delete()
     db.commit()
     return _out(c)
 
 
 @router.delete("/{checkin_id}", status_code=204)
 def delete(checkin_id: str, user: User = Depends(require_patient), db: Session = Depends(get_db)) -> Response:
+    db.refresh(user, with_for_update=True)
     db.delete(_own(db, user, checkin_id))
+    db.query(InsightsCache).filter_by(patient_id=user.id).delete()
     db.commit()
     return Response(status_code=204)

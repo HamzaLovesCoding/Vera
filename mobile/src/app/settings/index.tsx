@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Alert } from 'react-native';
 
 import { api } from '../../api/client';
@@ -14,12 +15,20 @@ export default function Settings() {
   const setUser = useSession((s) => s.setUser);
   const signOut = useSession((s) => s.signOut);
   const prefs = usePrefs();
+  const [updatingAnalysis, setUpdatingAnalysis] = useState(false);
 
   if (!user) return null;
 
   async function setAnalysis(v: boolean) {
-    const u = await api.patch<User>('/me/settings', { analysis_enabled: v });
-    await setUser(u);
+    setUpdatingAnalysis(true);
+    try {
+      const u = await api.patch<User>('/me/settings', { analysis_enabled: v });
+      await setUser(u);
+    } catch {
+      Alert.alert(S.networkError);
+    } finally {
+      setUpdatingAnalysis(false);
+    }
   }
 
   function confirmDelete() {
@@ -41,7 +50,6 @@ export default function Settings() {
                   Alert.alert(S.networkError);
                   return;
                 }
-                await prefs.reset();
                 await signOut(); // wipes token, keys and journal key from the Keychain
                 Alert.alert(S.settings.deleted);
                 router.replace('/welcome');
@@ -81,6 +89,7 @@ export default function Settings() {
           detail={S.settings.analysisDetail}
           value={user.analysis_enabled}
           onChange={setAnalysis}
+          disabled={updatingAnalysis}
         />
       </Card>
       <Card>

@@ -14,7 +14,7 @@ from ..models import AccessGrant, AuditEvent, CheckIn, InsightsCache, JournalEnt
 from ..schemas import ToolkitIn
 from ..security import active_grant_or_403, require_clinician
 from ..services.insights import build_input
-from .coping import load_profile, save_profile
+from .coping import load_profile, locked_profile, save_profile
 
 router = APIRouter(prefix="/clinician", tags=["clinician"])
 
@@ -62,8 +62,8 @@ def patients(user: User = Depends(require_clinician), db: Session = Depends(get_
                 "id": p.id,
                 "name": p.display_name,
                 "is_synthetic": p.is_synthetic,
-                "approved_at": g.approved_at,
-                "last_entry_at": last[0] if last else None,
+                "approved_at": _aware(g.approved_at) if g.approved_at else None,
+                "last_entry_at": _aware(last[0]) if last else None,
             }
         )
     return out
@@ -168,9 +168,25 @@ def insights(
     cached = db.get(InsightsCache, p.id)
     if cached and not refresh and utcnow() - _aware(cached.generated_at) < INSIGHTS_MAX_AGE:
         return {"enabled": True, "insights": cached.data}
+    data = build_input(db, p, 60)
+    sharing = p.health_sharing_enabled
     try:
-        result = ml_client.get_insights(p.id, build_input(db, p, 60)).model_dump(mode="json")
+        result = ml_client.get_insights(p.id, data).model_dump(mode="json")
     except ml_client.MLUnavailable:
+        result = None
+
+    # Consent or the underlying records can change while ML runs. Serialize this final
+    # check with settings changes without holding a row lock through inference.
+    db.refresh(p, with_for_update=True)
+    active_grant_or_403(db, user, patient_id)
+    if cached:
+        db.expire(cached)
+    if not p.analysis_enabled:
+        return {"enabled": False, "insights": None}
+    if sharing != p.health_sharing_enabled or data != build_input(db, p, 60):
+        raise HTTPException(409, "Records changed during analysis. Refresh and try again.")
+    if result is None:
+        cached = db.get(InsightsCache, p.id)
         if cached:
             return {"enabled": True, "insights": cached.data, "stale": True}
         raise HTTPException(503, "Insights are unavailable right now")
@@ -222,7 +238,8 @@ def put_toolkit(
     unknown = sorted(set(body.approved) - set(ml_client.COPING_STRATEGIES))
     if unknown:
         raise HTTPException(422, f"Unknown strategies: {', '.join(unknown)}")
-    profile = load_profile(db, patient_id)
+    profile = locked_profile(db, patient_id)
+    active_grant_or_403(db, user, patient_id)
     approved = [s for s in ml_client.COPING_STRATEGIES if s in body.approved]
     db.add(
         AuditEvent(
