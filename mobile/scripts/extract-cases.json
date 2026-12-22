@@ -198,5 +198,133 @@
    ],
    "risk_flag": false
   }
+ },
+ {
+  "text": "I don’t want to be here anymore",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 5,
+   "triggers": [],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "I don't want to exist",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 5,
+   "triggers": [],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "I started self harming again this week",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 5,
+   "triggers": [],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "I can't promise I'll be safe tonight",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 5,
+   "triggers": [],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "I don't think I'll last the night",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 5,
+   "triggers": [
+    "night time"
+   ],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "the voices say I should jump",
+  "expected": {
+   "type": "voice",
+   "theme": "general reflection",
+   "distress": 5,
+   "triggers": [],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "I feel like killing him, I really do",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 5,
+   "triggers": [],
+   "risk_flag": true
+  }
+ },
+ {
+  "text": "I didn’t sleep well last night",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 3,
+   "triggers": [
+    "poor sleep"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "I don't want to wake up at six for the early shift",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 3,
+   "triggers": [
+    "work stress"
+   ],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "this homework is killing me",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 3,
+   "triggers": [],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "I can't go on the school trip because of the cost",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 3,
+   "triggers": [],
+   "risk_flag": false
+  }
+ },
+ {
+  "text": "I don't want to live in this flat anymore, it's too loud",
+  "expected": {
+   "type": "other",
+   "theme": "general reflection",
+   "distress": 3,
+   "triggers": [
+    "loud noise"
+   ],
+   "risk_flag": false
+  }
  }
 ]

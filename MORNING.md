@@ -10,7 +10,7 @@
 
 ## What doesn't work
 
-- **The self-harm flag misses most wording.** It caught 2 of 60 journal sentences I wrote to be indirect or casual ("I don't want to exist anymore" gets nothing), and fired on 7 of 60 harmless ones. The phone and the ML service use the same word list, so nothing backs it up. **Don't claim Vera detects risk.** The 988 button and support screen still work any time. I didn't change it, as you asked; fixes are in `MODEL_REPORT.md`.
+- **The self-harm flag is better but still misses a lot.** I widened the word list on the phone and in the ML service. On 1,000 real crisis-forum posts I hadn't used to write it, it now flags 46%, up from 32%. False alarms are about 1 in 100 ordinary posts. **Still don't claim Vera detects risk.** Say the 988 button is always on screen.
 - **Threatening words:** 5 of 40 were marked "possible". For that scene, use "kill", "knife" or "gun".
 - **TV scene:** a TV with talking was called "a person nearby" 19 of 62 times. Do a test take with your exact clip.
 - **Person on a screen:** Vera said so for 34 of 100 photos.
@@ -22,7 +22,7 @@
 - Possible threat: support opens first and breathing waits for a tap. Breathing stops on Stop, on leaving the screen, and in the background.
 - Every dashboard panel loads for Alex, with the short-sleep pattern and the synthetic label. No seed change needed.
 - Right about a person being in a photo 95% of the time. Made-up words on 3 of 100 clips with no speech. 200 requests in a row, no errors.
-- Checks pass: backend 89, ML 174 (1 skipped), mobile typecheck/copy/extract, dashboard build.
+- Checks pass: backend 89, ML 192 (1 skipped), mobile typecheck/copy/extract, dashboard build.
 
 **Not tested:** the real iPhone and badge (Bluetooth, both vibrations, camera, mic), the grounding step in the new order, and "reach out" opening Messages.
 
