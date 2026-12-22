@@ -9,6 +9,13 @@ Branch `demo-night` is pushed in both repos. `main` is untouched. *(First versio
 3. **Sign out and back in on the phone before filming.** Sign-ins last 12 hours. An expired one drops you on the welcome screen in the middle of a check-in (it happened to me in the simulator).
 4. **I didn't build the per-patient coach folder or `forget_coping` you asked for in A2.** Vera already has a coach with the same endpoints. It keeps each person's data encrypted in Vera's database, deletes it with the account, and stores nothing on the ML service. The folder version would have added unencrypted patient data on a second machine. Everything else in A2 is built on the existing one (docs/DECISIONS.md D30 and D39).
 
+## Biggest problem found overnight
+
+**The self-harm safety flag misses almost everything that isn't phrased the exact way its word list expects.** I wrote 60 journal sentences that should open the support screen, mostly indirect or casual ones. It caught **2 of 60**. "I don't want to exist anymore" and "I started self harming again this week" both get nothing. It also fired on 7 of 60 ordinary sentences, like "I don't want to wake up at six for the early shift".
+The same word list runs on the phone and in the ML service, so there is no second check behind it. The 988 button and the support screen still work at any time. **Don't say in the film or the PDF that Vera detects risk in the journal.** I changed nothing, as you asked. The fix and its risks will be in `MODEL_REPORT.md` in the ML repo.
+
+Overheard threats have the same problem: 5 of 40 threatening sentences were marked "possible". "I'll break your arm" got "didn't pick up threatening words". If you film the threat path, use the word "kill", "knife" or "gun".
+
 ## What works (checked with the real models)
 
 - ML service: ready in 21 s, `missing: []`. Silence, speech, a photo, journal extract, transcription and insights all came back correctly through the backend.
