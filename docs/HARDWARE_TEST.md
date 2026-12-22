@@ -12,7 +12,7 @@ The $165 list is missing a tactile push button, a 2×20 GPIO header (or solder w
 
 ## 1. Build and boot the Pi
 
-1. Wire it as in the partner's `HARDWARE.md`: button on pins 11/9, motor on pins 2/6/12, mic through the OTG adapter into the port marked **USB**.
+1. Wire it as in the partner's `HARDWARE.md`: button on pins 22/20, motor on pins 4/6/16, mic through the OTG adapter into the port marked **USB**.
 2. With Raspberry Pi Imager, write **Raspberry Pi OS Lite (64-bit)**. In its settings, set the Wi-Fi, a username and SSH.
 3. SSH in and run (the setup files are on `vera-integration` until that PR is merged):
    ```bash
