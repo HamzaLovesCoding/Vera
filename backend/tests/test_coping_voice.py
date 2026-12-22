@@ -12,7 +12,7 @@ import ml_client
 from app.config import settings
 from app.db import SessionLocal
 from app.models import CopingProfile, VoicePrint
-from conftest import connect
+from conftest import connect, register
 
 
 def _wav(seconds: float) -> str:
@@ -79,12 +79,41 @@ def test_toolkit_needs_a_grant(patient, clinician):
     assert clinician.put(f"/clinician/patients/{patient.id}/toolkit", json={"approved": []}).status_code == 403
 
 
-def test_reminder_only_when_no_one_was_detected(patient, clinician):
+@pytest.mark.parametrize("strategy", ["postpone", "music", "check_reminder"])
+def test_paused_ideas_are_never_suggested(patient, clinician, strategy):
+    """postpone needs a reminder Vera doesn't have; earbuds and check_shown are always sent as false."""
     connect(patient, clinician)
-    clinician.put(f"/clinician/patients/{patient.id}/toolkit", json={"approved": ["check_reminder"]})
-    assert patient.post("/coping/suggest", json={"hour": 20}).json()["strategy"] is None
-    alone = {"hour": 20, "people_nearby": False, "others_talking": False}
-    assert patient.post("/coping/suggest", json=alone).json()["strategy"] == "check_reminder"
+    clinician.put(f"/clinician/patients/{patient.id}/toolkit", json={"approved": [strategy]})
+    alone = {"hour": 12, "people_nearby": False, "others_talking": False, "earbuds": True}
+    assert patient.post("/coping/suggest", json=alone).json()["strategy"] is None
+
+
+def test_one_patient_cannot_rate_anothers_suggestion(client, patient):
+    other = register(client, "patient", "Other Example")
+    s = patient.post("/coping/suggest", json={"hour": 20}).json()
+    before = _profile(patient.id)
+    stolen = {"coping": {"strategy": s["strategy"], "x": s["x"], "tried": True, "rating": "no"}}
+
+    # The rating only ever goes to the signed-in user's own model. This one has none yet, so nothing is learned.
+    assert other.post("/checkins", json=stolen).status_code == 201
+    assert _profile(patient.id) == before and _profile(other.id) is None
+
+    # Naming the other patient in the body changes nothing either.
+    other.post("/coping/suggest", json={"hour": 20})
+    assert other.post("/checkins", json={**stolen, "patient_id": patient.id}).status_code == 201
+    assert _profile(patient.id) == before
+    assert _profile(other.id)["model"]["counts"][s["strategy"]] == 1
+
+
+def test_deleting_the_account_deletes_the_coach_model(patient):
+    patient.post("/coping/suggest", json={"hour": 20})
+    assert _profile(patient.id) is not None
+    assert patient.delete("/me").status_code == 204
+    assert _profile(patient.id) is None
+
+
+def test_coach_needs_a_signed_in_patient(client):
+    assert client.post("/coping/suggest", json={"hour": 20}).status_code == 401
 
 
 def test_coping_in_insights(patient, clinician):

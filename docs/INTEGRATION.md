@@ -47,7 +47,7 @@ For whoever builds Vera's ML models and badge hardware, and for the coding agent
 
  Badge Wi-Fi (badge_server.py)
  /room_audio, /frame  ◀──HTTP + X-Badge-Token── badge/badgeMedia.ts (at the press; URL and token read over BLE)
- breathing  ◀──write FE…/00── ui/Breathing.tsx
+ breathing  ◀──write FF 05 14 14 / 00── ui/Breathing.tsx
 ```
 
 The ML service never talks to the phone, the dashboard or the database. Only `backend/ml_client.py` calls it, and only with what that request needs.
@@ -56,8 +56,8 @@ The ML service never talks to the phone, the dashboard or the database. Only `ba
 1. Phone grabs the last 15 s of audio (from the badge if connected, else its own buffer, else it listens for the next 15 s) and sends it to `POST /checkins/analyze` ([checkins.py](../backend/app/routers/checkins.py)).
 2. Backend calls `analyze_audio` (with the patient's voiceprint, if enrolled). If speech was detected, it then calls `analyze_context` with the transcript.
 3. One photo (the badge's, if turned on, or the phone's) goes through the same route to `analyze_vision`.
-4. The phone shows the results and vibrates, then asks `POST /coping/suggest` for one idea the clinician approved ([coping.py](../backend/app/routers/coping.py)). Breathing and grounding open their own step; reach out opens a blank text; the rest are done in the moment. If the coach has nothing, the person can pick grounding or breathing themselves.
-5. After: distress rating and, if they tried the idea, "Did that help?", which the backend passes to `rate_coping`.
+4. The phone shows the results and vibrates, and asks `POST /coping/suggest` for one idea the clinician hasn't turned off ([coping.py](../backend/app/routers/coping.py)). Slow breathing comes next (the support screen first if `threat` is `possible`), then that idea. Breathing and grounding open their own step; reach out opens a blank text; the rest are done in the moment. If the coach has nothing, the app offers grounding.
+5. If they tried the idea, "Did that help?", which the backend passes to `rate_coping`; then the distress rating.
 6. Only a summary is saved: distress before/after, `speech_detected`, `source_label`, `own_voice`, `threat`, whether vision was confident, which idea was suggested and its rating. The transcript is end-to-end encrypted on the phone before saving. Audio and images are never stored.
 
 ### Quick log (long press)
@@ -78,7 +78,7 @@ What your outputs actually change on screen, so you know which fields matter mos
 | `audio.confidence` < 0.5, or `source_label == "unknown"` | Shows "Vera isn't sure about this one". That, or `threat == "unclear"`, also triggers the 3-pulse "look at the phone" vibration | `mobile/src/app/checkin.tsx` (`LOW_CONFIDENCE = 0.5`) |
 | `audio.source_label` | Shown as a plain phrase ("a TV", "someone nearby"…), saved to the check-in, used in insights | `S.sources` in `mobile/src/copy/strings.ts` |
 | `audio.own_voice` | Shows "This sounded like your own voice." and hides the context card | `checkin.tsx` |
-| `context.threat` | `none` → calm card. `unclear` → says so honestly. `possible` → adds a support line | `checkin.tsx` |
+| `context.threat` | `none` → calm card. `unclear` → says so honestly. `possible` → adds a support line, and the support screen comes before breathing | `checkin.tsx` |
 | `context.directed_at_user` | One line: for you / for someone else / unclear | `checkin.tsx` |
 | `context.neutral_reading` | Shown verbatim to the patient | `checkin.tsx` |
 | `vision.confidence` < 0.5, or `models_agree == false` | Shows a "Not sure" label | `checkin.tsx` |
@@ -87,8 +87,8 @@ What your outputs actually change on screen, so you know which fields matter mos
 | `extract.theme`, `triggers` | Grouped and counted over time in the journal and dashboard, so keep the vocabulary stable | journal + dashboard charts |
 | `insights.*` | The clinician dashboard's flags panel and charts | `dashboard/src/components/PatientView.tsx` |
 | `insights.coping` | The dashboard's "What helped" table | `dashboard/src/components/CopingCards.tsx` |
-| `suggest_coping.strategy` | One idea card, worded by id; `null` → the grounding/breathing offer | `mobile/src/ui/CopingCard.tsx`, `S.coping` |
-| `suggest_coping.breathing` | The breathing screen's rhythm and the badge motor's | `mobile/src/ui/Breathing.tsx` |
+| `suggest_coping.strategy` | One idea card, worded by id; `null` → the grounding offer | `mobile/src/ui/CopingCard.tsx`, `S.coping` |
+| `suggest_coping.breathing` | The breathing screen's rhythm | `mobile/src/ui/Breathing.tsx` |
 | `enroll_voice.consistency` | Below 0.5 the app suggests recording again (a guess until measured) | `mobile/src/app/settings/voice.tsx` |
 
 Any non-200 response, timeout or schema mismatch counts as "unavailable": the app says "Vera couldn't check right now" and never shows partial output.

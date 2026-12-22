@@ -12,7 +12,7 @@ Vera handles some of the most sensitive data a person has. This document says ex
 | Check-in photo | Phone → server memory → ML service | TLS. Camera's temp file deleted right after reading. Never stored. | The ML service, briefly |
 | Badge sound and photo (if a badge is connected; the photo only if turned on) | Badge RAM → phone memory (local Wi-Fi) → server memory → ML service | Badge-to-phone: **encrypted** (XChaCha20-Poly1305) on the local Wi-Fi with a key that only travels over bonded Bluetooth, plus a per-badge token. Phone-to-server: TLS. Never written to disk on the badge, phone or server | The ML service, briefly |
 | Voiceprint (only after "Teach Vera my voice") | Stored on server, sent with each check-in's audio | AES-256-GCM at rest. 192 numbers derived from the voice; the recording itself is never kept. **Biometric-derived data**: "Forget my voice" deletes it | The server; the ML service per request |
-| Coping coach model and "Did that help?" answers | Stored on server, sent to the ML service per suggestion | AES-256-GCM at rest. Numbers only, no text | The server; the ML service per request; clinicians see per-idea totals; the insights service only if analysis is on |
+| Coping coach model and "Did that help?" answers | Stored on server, sent to the ML service per suggestion | AES-256-GCM at rest. Only numbers, strategy ids (like `hum`) and ratings; no text, sound or photos | The server; the ML service per request; clinicians see per-idea totals; the insights service only if analysis is on |
 | Quick log recording | **With speech to text on the phone set up:** stays in phone memory, turned into text there. **Otherwise:** phone memory → server memory → ML service | Never stored. TLS when sent | Nobody but the phone, or the ML service briefly |
 | Reflection text, saved check-in words | Stored on server | **End-to-end encrypted** (libsodium) on the phone before upload | The patient + clinicians they approved. **Not the server.** |
 | Ratings, categories, triggers, timestamps | Stored on server | TLS + **AES-256-GCM at rest** | The server; clinicians the patient approved; the insights service only if analysis is on |
@@ -65,8 +65,8 @@ What would go further: running the check-in's sound and vision models on the pho
 
 ## The coping coach and the voiceprint
 
-- The ML service keeps no per-patient state. The coach's model and the voiceprint are stored by Vera, encrypted at rest, and sent with the calls that need them ([DECISIONS.md](DECISIONS.md) D30, D31). The ML contract requires the service not to keep them; Vera can't technically enforce that.
-- The coach only suggests ideas the patient's clinician has approved. Each change is in the patient's audit log.
+- The ML service keeps no per-patient state. What Vera saves for the coach is numbers, strategy ids and ratings only. The coach's model and the voiceprint are stored by Vera, encrypted at rest, and sent with the calls that need them ([DECISIONS.md](DECISIONS.md) D30, D31). The ML contract requires the service not to keep them; Vera can't technically enforce that.
+- Every idea is on until a connected clinician turns it off; Vera doesn't require a clinician to review them first, so don't say one approved them. Each change is in the patient's audit log.
 - Turning it off stops future analysis and deletes cached results.
 
 ## Apple Health

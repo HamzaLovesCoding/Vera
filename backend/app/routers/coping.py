@@ -1,4 +1,4 @@
-"""The coping coach: after a check-in, suggest one strategy the patient's clinician has approved.
+"""The coping coach: after a check-in, suggest one strategy the clinician hasn't turned off.
 
 The ML service keeps no state. This patient's model lives here (encrypted at rest) and goes to the ML
 service with each call; the rating comes back with the saved check-in (see checkins.create).
@@ -20,6 +20,9 @@ from ..security import require_patient
 
 log = logging.getLogger("vera.coping")
 router = APIRouter(prefix="/coping", tags=["coping"])
+
+# Never suggested: it asks the person to come back to the voices later, and Vera has no reminder to help with that.
+PAUSED = {"postpone"}
 
 
 def load_profile(db: Session, patient_id: str) -> Dict[str, Any]:
@@ -56,13 +59,15 @@ def suggest(body: CopingSuggestIn, user: User = Depends(require_patient), db: Se
         people_nearby=body.people_nearby,
         others_talking=body.others_talking,
         noisy=body.noisy,
-        earbuds=body.earbuds,
-        check_shown=True,  # Vera always shows what the check picked up
+        # Both off on purpose: no music idea, and no idea that leans on what the check did or didn't pick up.
+        earbuds=False,
+        check_shown=False,
     )
     approved = profile.get("approved")
+    approved = [s for s in (ml_client.COPING_STRATEGIES if approved is None else approved) if s not in PAUSED]
     if db.get(TrustedContact, user.id) is None:
         # Reaching out opens a text to trusted contacts; with none set up, Try it could only show an error.
-        approved = [s for s in (ml_client.COPING_STRATEGIES if approved is None else approved) if s != "reach_out"]
+        approved = [s for s in approved if s != "reach_out"]
     try:
         out = ml_client.suggest_coping(profile.get("model"), approved, context)
     except ml_client.MLUnavailable:

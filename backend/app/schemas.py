@@ -356,7 +356,6 @@ class CopingSuggestIn(BaseModel):
     others_talking: Optional[bool] = None
     # Worked out on the phone from the check-in's sound level; the sound itself isn't needed for it.
     noisy: Optional[bool] = None
-    earbuds: Optional[bool] = None
 
 
 class CopingSuggestOut(BaseModel):

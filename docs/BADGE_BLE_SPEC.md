@@ -71,7 +71,7 @@ Preset form (1 byte):
 
 Custom form (4 bytes): `0xFF, count, on_ms/10, off_ms/10`. Example `FF 02 0F 0F` = 2 pulses of 150 ms with 150 ms gaps. Clamp `count` to 1–5 and on/off to 30–800 ms.
 
-Breathing form (4 bytes): `0xFE, inhale/100 ms, exhale/100 ms, cycles`. A long buzz marks each in-breath and a short one each out-breath. Default `FE 28 3C 06` = 4 s in, 6 s out, 6 breaths (one minute). Clamp inhale to 2–8 s, exhale to 2–10 s, cycles to 1–12.
+Breathing form (4 bytes): `0xFE, inhale/100 ms, exhale/100 ms, cycles`. A long buzz marks each in-breath and a short one each out-breath. Default `FE 28 3C 06` = 4 s in, 6 s out, 6 breaths (one minute). Clamp inhale to 2–8 s, exhale to 2–10 s, cycles to 1–12. The app no longer sends this form: it writes `FF 05 14 14` at 0 s and 2 s of each in-breath instead (DECISIONS.md D39).
 
 Stop (1 byte): `0x00` stops whatever is playing. The phone sends it when the person leaves the breathing screen early.
 

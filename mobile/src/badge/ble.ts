@@ -24,7 +24,8 @@ const BATTERY_LEVEL_CHAR = '00002a19-0000-1000-8000-00805f9b34fb';
 
 /** Haptic Command forms beyond the six presets (see docs/BADGE_BLE_SPEC.md). */
 const HAPTIC_STOP = 0x00;
-const HAPTIC_BREATHE = 0xfe;
+/** Custom form: 5 pulses, 200 ms on and 200 ms off, so one write covers 2 s of an in-breath. */
+const HAPTIC_INHALE = [0xff, 0x05, 0x14, 0x14];
 
 export type BadgeInfo = {
   firmware: string;
@@ -182,10 +183,9 @@ export async function sendBadgeHaptic(patternId: number) {
   await writeHaptic([patternId]);
 }
 
-/** Breathing guide on the badge motor: pulses while breathing in, still while breathing out. */
-export async function sendBadgeBreathing(inhaleMs: number, exhaleMs: number, cycles: number) {
-  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
-  await writeHaptic([HAPTIC_BREATHE, clamp(inhaleMs / 100, 20, 80), clamp(exhaleMs / 100, 20, 100), clamp(cycles, 1, 12)]);
+/** 2 s of buzzing on the badge. The breathing screen sends it twice per in-breath and never on the out-breath. */
+export async function sendBadgeInhale() {
+  await writeHaptic(HAPTIC_INHALE);
 }
 
 export async function stopBadgeHaptic() {

@@ -7,9 +7,12 @@
  * 2. Distress rating before, while the audio is being checked.
  * 3. One photo (optional), sent on its own. Skipped when the badge took one.
  * 4. Results in plain language + vibration pattern (+ earbud audio if on).
- * 5. One coping idea from the coach (only ones the clinician approved), or the
- *    grounding / breathing offer if the coach has nothing or is unreachable.
- * 6. Distress rating after, "Did that help?" if an idea was tried, save.
+ * 5. Slow breathing. It starts by itself unless the words picked up may be
+ *    threatening: then the support screen opens first and breathing waits for a tap.
+ * 6. One coping idea from the coach, or the grounding offer if the coach has
+ *    nothing or is unreachable.
+ * 7. "Did that help?" if the idea was tried.
+ * 8. Distress rating after, save. Every step from 5 on can be skipped.
  *
  * Audio and photo only exist in memory; the camera's temporary file is
  * deleted the moment it has been read.
@@ -21,7 +24,6 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { isPrivateOutputConnected } from '../../modules/vera-audio-route';
 import { api } from '../api/client';
 import type {
   AnalyzeOut,
@@ -41,7 +43,7 @@ import { HapticPattern, vibrate } from '../feedback/haptics';
 import { type SpeakResult, speakIfEnabled, stopSpeaking } from '../feedback/speech';
 import { usePrefs } from '../store/prefs';
 import { Breathing, DEFAULT_BREATHING } from '../ui/Breathing';
-import { Body, Button, Card, Choice, DistressScale, Heading, Pill, Screen, Mark, Spinner, styles, Title, ToggleRow } from '../ui/components';
+import { Body, Button, Card, Choice, DistressScale, Pill, Screen, Mark, Spinner, styles, Title, ToggleRow } from '../ui/components';
 import { CopingCard } from '../ui/CopingCard';
 import { Grounding } from '../ui/Grounding';
 import { VeraMark } from '../ui/Logo';
@@ -52,7 +54,7 @@ const LOW_CONFIDENCE = 0.5;
 const PLACEHOLDER_JPEG =
   '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
 
-type Phase = 'before' | 'photo' | 'results' | 'grounding' | 'breathing' | 'after' | 'done';
+type Phase = 'before' | 'photo' | 'results' | 'breathing' | 'idea' | 'grounding' | 'idea_breathing' | 'helped' | 'after' | 'done';
 type AudioState =
   | { kind: 'listening'; secondsLeft: number }
   | { kind: 'checking' }
@@ -62,7 +64,7 @@ type VisionState = { kind: 'none' } | { kind: 'checking' } | { kind: 'done'; vis
 /** s is null when the coach is unreachable; s.strategy is null when nothing approved fits right now. */
 type CopingState = { kind: 'waiting' } | { kind: 'done'; s: CopingSuggestion | null; hour: number };
 // Strategies with their own step; the rest are done in the moment.
-const STEP_FOR: Partial<Record<CopingStrategy, Phase>> = { breathe_more: 'breathing', grounding: 'grounding' };
+const STEP_FOR: Partial<Record<CopingStrategy, Phase>> = { breathe_more: 'idea_breathing', grounding: 'grounding' };
 
 export default function CheckIn() {
   const prefs = usePrefs();
@@ -73,6 +75,7 @@ export default function CheckIn() {
   const [vision, setVision] = useState<VisionState>({ kind: 'none' });
   const [groundingDone, setGroundingDone] = useState(false);
   const [breathingDone, setBreathingDone] = useState(false);
+  const [autoBreathe, setAutoBreathe] = useState(false);
   const [coping, setCoping] = useState<CopingState>({ kind: 'waiting' });
   const [tried, setTried] = useState(false);
   const [rating, setRating] = useState<CopingRating | null>(null);
@@ -80,6 +83,7 @@ export default function CheckIn() {
   // 'pending' while the badge is fetching a photo it was asked for; the phone's photo step is skipped then.
   const badgePhoto = useRef<'pending' | 'yes' | 'no'>('no');
   const askedCoach = useRef(false);
+  const supportShown = useRef(false);
   const [spoken, setSpoken] = useState<SpeakResult>('off');
   const [saveWords, setSaveWords] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -144,10 +148,18 @@ export default function CheckIn() {
     askedCoach.current = true;
     const hour = new Date().getHours();
     api
-      .post<CopingSuggestion>('/coping/suggest', { hour, ...copingContext(audio, vision), earbuds: isPrivateOutputConnected() })
+      .post<CopingSuggestion>('/coping/suggest', { hour, ...copingContext(audio, vision) })
       .then((s) => setCoping({ kind: 'done', s, hour }))
       .catch(() => setCoping({ kind: 'done', s: null, hour }));
   }, [phase, audio, vision]);
+
+  // ---- possible threat: support options before breathing, even if the result lands late ----
+  useEffect(() => {
+    if (supportShown.current || phase !== 'breathing') return;
+    if (audio.kind !== 'done' || audio.context?.threat !== 'possible') return;
+    supportShown.current = true;
+    router.push('/support');
+  }, [phase, audio]);
 
   async function analyzeAudio(wav: Uint8Array) {
     setAudio({ kind: 'checking' });
@@ -213,7 +225,15 @@ export default function CheckIn() {
 
   function tryIdea(strategy: CopingStrategy) {
     setTried(true);
-    setPhase(STEP_FOR[strategy] ?? 'after');
+    setPhase(STEP_FOR[strategy] ?? 'helped');
+  }
+
+  /** Breathing only starts by itself once the sound check is in and its words don't seem threatening. */
+  function leaveResults() {
+    const settled = audio.kind === 'done' || audio.kind === 'no_mic';
+    const possibleThreat = audio.kind === 'done' && audio.context?.threat === 'possible';
+    setAutoBreathe(settled && !possibleThreat);
+    setPhase('breathing');
   }
 
   const plan = (coping.kind === 'done' && coping.s?.breathing) || DEFAULT_BREATHING;
@@ -263,31 +283,54 @@ export default function CheckIn() {
           objects={objs}
           onDone={() => {
             setGroundingDone(true);
-            setPhase('after');
+            setPhase(tried ? 'helped' : 'after');
           }}
         />
+        <Button variant="quiet" label={S.skip} onPress={() => setPhase(tried ? 'helped' : 'after')} />
       </Screen>
     );
   }
 
-  if (phase === 'breathing') {
+  if (phase === 'breathing' || phase === 'idea_breathing') {
     return (
       <Screen>
         <Breathing
+          key={phase}
           plan={plan}
+          autoStart={phase === 'idea_breathing' || autoBreathe}
           onDone={(completed) => {
-            setBreathingDone(completed);
-            setPhase('after');
+            if (completed) setBreathingDone(true);
+            setPhase(phase === 'breathing' ? 'idea' : 'helped');
           }}
         />
       </Screen>
     );
   }
 
-  if (phase === 'after') {
-    const words = audio.kind === 'done' ? audio.audio?.transcript : '';
+  if (phase === 'idea') {
+    return (
+      <Screen>
+        <Mark />
+        {suggestion ? (
+          <CopingCard strategy={suggestion} onTry={() => tryIdea(suggestion)} onDismiss={() => setPhase('after')} />
+        ) : coping.kind === 'done' ? (
+          <>
+            <Button label={S.checkin.groundingOffer} onPress={() => setPhase('grounding')} />
+            <Button variant="secondary" label={S.checkin.groundingSkip} onPress={() => setPhase('after')} />
+          </>
+        ) : (
+          <>
+            <Spinner label={S.checkin.findingIdea} />
+            <Button variant="secondary" label={S.skip} onPress={() => setPhase('after')} />
+          </>
+        )}
+      </Screen>
+    );
+  }
+
+  if (phase === 'helped') {
     // Ideas done in the moment stay on screen while the person tries them.
-    const inMoment = tried && suggestion && !STEP_FOR[suggestion] ? S.coping.strategies[suggestion] : null;
+    const inMoment = suggestion && !STEP_FOR[suggestion] ? S.coping.strategies[suggestion] : null;
     return (
       <Screen>
         <Mark />
@@ -297,22 +340,31 @@ export default function CheckIn() {
             <Body muted>{S.coping.takeYourTime}</Body>
           </Card>
         ) : null}
+        <Title center>{S.checkin.helpedTitle}</Title>
+        <Choice
+          value={rating}
+          onChange={(v) => {
+            setRating(v as CopingRating);
+            setPhase('after');
+          }}
+          options={[
+            { value: 'helped', label: S.checkin.helped },
+            { value: 'a_little', label: S.checkin.helpedALittle },
+            { value: 'no', label: S.checkin.helpedNo },
+          ]}
+        />
+        <Button variant="quiet" label={S.skip} onPress={() => setPhase('after')} />
+      </Screen>
+    );
+  }
+
+  if (phase === 'after') {
+    const words = audio.kind === 'done' ? audio.audio?.transcript : '';
+    return (
+      <Screen>
+        <Mark />
         <Title center>{S.distress.after}</Title>
         <DistressScale value={after} onChange={setAfter} />
-        {tried && suggestion ? (
-          <>
-            <Heading>{S.checkin.helpedTitle}</Heading>
-            <Choice
-              value={rating}
-              onChange={(v) => setRating(v as CopingRating)}
-              options={[
-                { value: 'helped', label: S.checkin.helped },
-                { value: 'a_little', label: S.checkin.helpedALittle },
-                { value: 'no', label: S.checkin.helpedNo },
-              ]}
-            />
-          </>
-        ) : null}
         {words ? (
           <ToggleRow label={S.checkin.saveTranscript} detail={S.checkin.saveTranscriptDetail} value={saveWords} onChange={setSaveWords} />
         ) : null}
@@ -344,17 +396,8 @@ export default function CheckIn() {
       <VisionResults state={vision} />
       {fromBadge.photo ? <Body muted>{S.badge.photoFromBadge}</Body> : null}
       <View style={{ gap: space.sm, marginTop: space.sm }}>
-        {suggestion ? (
-          <CopingCard strategy={suggestion} onTry={() => tryIdea(suggestion)} onDismiss={() => setPhase('after')} />
-        ) : coping.kind === 'done' ? (
-          <>
-            <Button label={S.checkin.groundingOffer} onPress={() => setPhase('grounding')} />
-            <Button variant="secondary" label={S.checkin.breathingOffer} onPress={() => setPhase('breathing')} />
-            <Button variant="secondary" label={S.checkin.groundingSkip} onPress={() => setPhase('after')} />
-          </>
-        ) : (
-          <Button variant="secondary" label={S.checkin.groundingSkip} onPress={() => setPhase('after')} />
-        )}
+        <Button label={S.next} onPress={leaveResults} />
+        <Button variant="quiet" label={S.checkin.toEnd} onPress={() => setPhase('after')} />
       </View>
     </Screen>
   );

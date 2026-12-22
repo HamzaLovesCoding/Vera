@@ -192,12 +192,13 @@ export const S = {
 
     // Wrap up
     groundingOffer: 'Try a short grounding exercise',
-    breathingOffer: 'Try slow breathing',
     groundingSkip: 'Not now',
+    toEnd: 'Skip to the end',
+    findingIdea: 'Finding something you could try…',
     helpedTitle: 'Did that help?',
-    helped: 'Yes',
+    helped: 'Helped',
     helpedALittle: 'A little',
-    helpedNo: 'Not really',
+    helpedNo: 'No',
     saveTranscript: 'Save the exact words to my journal',
     saveTranscriptDetail: 'Encrypted so only you, and clinicians you approve, can read it. Off by default.',
     finish: 'Finish check-in',
@@ -219,7 +220,7 @@ export const S = {
 
   /**
    * The coping coach's toolkit. The ML service picks a strategy id; the words live here so they can be
-   * reviewed with everything else. A clinician turns each one on or off for their patient.
+   * reviewed with everything else. A connected clinician can turn any of them off for their patient.
    * Adapted from the BeST Center CBTp coping list the ML team built the toolkit on.
    */
   coping: {
@@ -248,10 +249,11 @@ export const S = {
 
   breathing: {
     title: 'Slow breathing',
-    intro: 'Breathe in as the circle grows and out as it shrinks.',
+    intro: 'Breathe in as the ring grows and out as it shrinks.',
+    start: 'Start',
     inhale: 'Breathe in',
     exhale: 'Breathe out',
-    onBadge: 'Your badge is buzzing along: a long buzz in, a short one out.',
+    onBadge: 'Your badge buzzes while you breathe in, and stays still while you breathe out.',
     left: (n: number) => (n === 1 ? '1 more breath' : `${n} more breaths`),
     stop: 'Stop',
     finished: 'Done. Notice how you feel now.',

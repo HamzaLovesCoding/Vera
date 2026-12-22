@@ -1,9 +1,10 @@
 import * as Haptics from 'expo-haptics';
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { AccessibilityInfo, Animated, AppState, Easing, Text, View } from 'react-native';
 
 import type { Breathing as Plan } from '../api/types';
-import { badgeConnected, sendBadgeBreathing, stopBadgeHaptic } from '../badge/ble';
+import { badgeConnected, sendBadgeInhale, stopBadgeHaptic } from '../badge/ble';
 import { S } from '../copy/strings';
 import { Body, Button, Card, Heading } from './components';
 import { colors, font, space, type } from './theme';
@@ -12,53 +13,101 @@ import { colors, font, space, type } from './theme';
 export const DEFAULT_BREATHING: Plan = { inhale_ms: 4000, exhale_ms: 6000, cycles: 6 };
 
 const SMALL = 0.55;
+/** One badge write buzzes for 2 s, so it is repeated through the in-breath. */
+const BUZZ_MS = 2000;
+/** The badge's 200 ms on + 200 ms off, copied on the phone so the two feel the same. */
+const PULSE_MS = 400;
 
 /**
- * Paced breathing: a circle that grows on the in-breath and shrinks on the out-breath, a light tap on the
- * phone at each change, and the same rhythm on the badge motor when one is connected. With Reduce Motion on,
- * the circle stays still and only the words change.
+ * Paced breathing: a ring that grows on the in-breath and shrinks on the out-breath. The badge and the phone
+ * buzz on the in-breath only. With Reduce Motion on, the ring stays still and only the words change.
+ *
+ * Everything stops when the person taps Stop, leaves the screen, opens another one (988) or locks the phone.
  */
-export function Breathing({ plan, onDone }: { plan: Plan; onDone: (completed: boolean) => void }) {
+export function Breathing({
+  plan,
+  autoStart,
+  onDone,
+}: {
+  plan: Plan;
+  /** False when the words picked up may be threatening: the person starts it themselves. */
+  autoStart: boolean;
+  onDone: (completed: boolean) => void;
+}) {
   const [scale] = useState(() => new Animated.Value(SMALL));
-  const [step, setStep] = useState<{ breath: number; inhale: boolean } | null>({ breath: 0, inhale: true });
+  const [state, setState] = useState<'ready' | 'running' | 'finished'>(autoStart ? 'running' : 'ready');
+  const [step, setStep] = useState({ breath: 0, inhale: true });
   const [onBadge] = useState(badgeConnected);
-  const finished = useRef(false);
+  // The plan at the start of the exercise; a late answer from the coach must not restart it half way.
+  const [{ inhale_ms, exhale_ms, cycles }] = useState(plan);
+
+  const interrupt = useCallback(() => setState((s) => (s === 'running' ? 'ready' : s)), []);
+  useFocusEffect(useCallback(() => interrupt, [interrupt]));
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'background') interrupt();
+    });
+    return () => sub.remove();
+  }, [interrupt]);
 
   useEffect(() => {
+    if (state !== 'running') return;
+    let stopped = false;
     let reduceMotion = false;
-    void AccessibilityInfo.isReduceMotionEnabled().then((v) => (reduceMotion = v));
-    if (onBadge) void sendBadgeBreathing(plan.inhale_ms, plan.exhale_ms, plan.cycles);
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const after = (ms: number, fn: () => void) => {
+      const t = setTimeout(() => {
+        timers.delete(t);
+        fn();
+      }, ms);
+      timers.add(t);
+    };
 
-    let timer: ReturnType<typeof setTimeout>;
-    const run = (breath: number, inhale: boolean) => {
-      if (breath >= plan.cycles) {
-        finished.current = true;
-        setStep(null);
+    const grow = (inhale: boolean) => {
+      if (reduceMotion) return;
+      Animated.timing(scale, {
+        toValue: inhale ? 1 : SMALL,
+        duration: inhale ? inhale_ms : exhale_ms,
+        easing: Easing.inOut(Easing.sin),
+        useNativeDriver: true,
+      }).start();
+    };
+    const run = (breath: number) => {
+      if (breath >= cycles) {
+        setState('finished');
         return;
       }
-      setStep({ breath, inhale });
-      void Haptics.impactAsync(inhale ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light);
-      const ms = inhale ? plan.inhale_ms : plan.exhale_ms;
-      if (!reduceMotion) {
-        Animated.timing(scale, {
-          toValue: inhale ? 1 : SMALL,
-          duration: ms,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }).start();
+      setStep({ breath, inhale: true });
+      grow(true);
+      for (let t = 0; t < inhale_ms; t += BUZZ_MS) after(t, () => void sendBadgeInhale());
+      for (let t = 0; t < inhale_ms; t += PULSE_MS) {
+        after(t, () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}));
       }
-      timer = setTimeout(() => (inhale ? run(breath, false) : run(breath + 1, true)), ms);
+      after(inhale_ms, () => {
+        setStep({ breath, inhale: false });
+        grow(false);
+      });
+      after(inhale_ms + exhale_ms, () => run(breath + 1));
     };
-    run(0, true);
-    return () => {
-      clearTimeout(timer);
-      scale.stopAnimation();
-      // Leaving early: don't let the badge keep buzzing in someone's pocket.
-      if (onBadge && !finished.current) void stopBadgeHaptic();
-    };
-  }, [plan, onBadge, scale]);
 
-  if (!step) {
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .catch(() => false)
+      .then((v) => {
+        if (stopped) return;
+        reduceMotion = v;
+        run(0);
+      });
+    return () => {
+      stopped = true;
+      timers.forEach(clearTimeout);
+      scale.stopAnimation();
+      scale.setValue(SMALL);
+      // Don't let the badge finish its 2 s buzz in someone's pocket.
+      void stopBadgeHaptic();
+    };
+  }, [state, scale, inhale_ms, exhale_ms, cycles]);
+
+  if (state === 'finished') {
     return (
       <Card tone="sage">
         <Body>{S.breathing.finished}</Body>
@@ -67,7 +116,7 @@ export function Breathing({ plan, onDone }: { plan: Plan; onDone: (completed: bo
     );
   }
 
-  const label = step.inhale ? S.breathing.inhale : S.breathing.exhale;
+  const running = state === 'running';
   return (
     <Card tone="sage" style={{ alignItems: 'stretch' }}>
       <Heading>{S.breathing.title}</Heading>
@@ -78,28 +127,34 @@ export function Breathing({ plan, onDone }: { plan: Plan; onDone: (completed: bo
             width: 220,
             height: 220,
             borderRadius: 110,
-            backgroundColor: colors.sageMid,
+            borderWidth: 14,
+            borderColor: colors.sageMid,
             transform: [{ scale }],
           }}
         />
-        <Text
-          accessibilityLiveRegion="polite"
-          style={{ position: 'absolute', fontSize: type.large, fontFamily: font.semibold, color: colors.sageText }}
-        >
-          {label}
-        </Text>
+        {running ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ position: 'absolute', fontSize: type.large, fontFamily: font.semibold, color: colors.sageText }}
+          >
+            {step.inhale ? S.breathing.inhale : S.breathing.exhale}
+          </Text>
+        ) : null}
       </View>
-      <Body muted center>
-        {S.breathing.left(plan.cycles - step.breath)}
-      </Body>
+      {running ? (
+        <Body muted center>
+          {S.breathing.left(cycles - step.breath)}
+        </Body>
+      ) : null}
       {onBadge ? <Body muted center>{S.breathing.onBadge}</Body> : null}
-      <Button
-        variant="secondary"
-        label={S.breathing.stop}
-        onPress={() => {
-          onDone(false);
-        }}
-      />
+      {running ? (
+        <Button label={S.breathing.stop} onPress={() => onDone(false)} />
+      ) : (
+        <>
+          <Button label={S.breathing.start} onPress={() => setState('running')} />
+          <Button variant="secondary" label={S.skip} onPress={() => onDone(false)} />
+        </>
+      )}
       <View style={{ height: space.xs }} />
     </Card>
   );
