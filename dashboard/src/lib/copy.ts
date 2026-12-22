@@ -70,7 +70,7 @@ export const C = {
     n == null ? "No rated check-ins" : `Average change after check-in: ${n > 0 ? "+" : ""}${n.toFixed(1)} points`,
   helped: "What helped",
   helpedHelp:
-    "After trying an idea from Vera's coach, the patient answers “Did that help?”. Score: helped = 1, a little = ½, not really = 0. Counts are small, so read it as a conversation starter.",
+    "After trying an idea from Vera's coach, the patient answers “Did that help?”. Score: helped = 1, a little = ½, no = 0. Counts are small, so read it as a conversation starter.",
   ideaCol: "Idea",
   suggestedCol: "Suggested",
   ratedCol: "Rated",

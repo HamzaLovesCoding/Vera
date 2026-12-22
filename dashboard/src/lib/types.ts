@@ -33,7 +33,7 @@ export type Summary = {
   entries: SummaryEntry[];
   health: HealthDay[];
 };
-/** help_rate: mean of the patient's "Did that help?" answers (helped 1, a little 0.5, not really 0). */
+/** help_rate: mean of the patient's "Did that help?" answers (helped 1, a little 0.5, no 0). */
 export type CopingStat = { strategy: string; suggested: number; rated: number; help_rate: number | null };
 export type Insights = {
   baseline_flags: { title: string; detail: string }[];
