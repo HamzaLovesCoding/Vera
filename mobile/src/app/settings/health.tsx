@@ -5,8 +5,8 @@ import type { HealthDay, User } from '../../api/types';
 import { S } from '../../copy/strings';
 import { isHealthAvailable, requestHealthPermission, syncHealth } from '../../health/healthkit';
 import { useSession } from '../../store/session';
-import { Body, Button, Card, ErrorText, Heading, Screen, ToggleRow } from '../../ui/components';
-import { font } from '../../ui/theme';
+import { Body, Button, ErrorText, ListGroup, ListRow, Screen, Section, ToggleRow } from '../../ui/components';
+import { dayLabel } from '../../ui/dates';
 
 export default function Health() {
   const user = useSession((s) => s.user);
@@ -34,11 +34,11 @@ export default function Health() {
     setStatus(S.health.syncing);
     try {
       const n = await syncHealth(30);
-      setStatus(S.health.synced(n));
+      setStatus(n ? S.health.synced(n) : S.health.empty);
       setDays(await api.get<HealthDay[]>('/health/daily'));
-    } catch {
+    } catch (e) {
       setStatus(null);
-      setError(S.networkError);
+      setError(e instanceof Error && e.message === 'health_unreadable' ? S.health.unreadable : S.networkError);
     } finally {
       setBusy(false);
     }
@@ -74,29 +74,36 @@ export default function Health() {
 
   return (
     <Screen>
-      <Body>{S.health.body}</Body>
-      <Card>
-        <ToggleRow label={S.health.toggle} detail={S.health.offDeletes} value={enabled} onChange={toggle} disabled={busy} />
-      </Card>
+      <Body muted>{S.health.body}</Body>
+      <Section footer={S.health.offDeletes}>
+        <ListGroup>
+          <ToggleRow grouped icon="heart-outline" label={S.health.toggle} value={enabled} onChange={toggle} disabled={busy} />
+        </ListGroup>
+      </Section>
       {error ? <ErrorText>{error}</ErrorText> : null}
       {status ? <Body muted>{status}</Body> : null}
-      {enabled ? <Button label={S.health.sync} onPress={sync} busy={busy} /> : null}
-      {enabled && days.length ? <Heading>{S.health.lastDays}</Heading> : null}
-      {(enabled ? days : []).slice(0, 7).map((d) => (
-        <Card key={d.day}>
-          <Body style={{ fontFamily: font.semibold }}>{d.day}</Body>
-          <Body muted>
-            {[
-              d.sleep_hours != null ? `${S.health.sleep} ${d.sleep_hours.toFixed(1)}h` : null,
-              d.resting_hr != null ? `${S.health.rhr} ${d.resting_hr}` : null,
-              d.hrv_ms != null ? `${S.health.hrv} ${d.hrv_ms}ms` : null,
-              d.steps != null ? `${S.health.steps} ${d.steps}` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Body>
-        </Card>
-      ))}
+      {enabled ? <Button variant="secondary" icon="sync-outline" label={S.health.sync} onPress={sync} busy={busy} /> : null}
+      {enabled && days.length ? (
+        <Section title={S.health.lastDays}>
+          <ListGroup plain>
+            {days.slice(0, 7).map((d) => (
+              <ListRow
+                key={d.day}
+                // Noon, so the date can't slip a day in any time zone.
+                title={dayLabel(new Date(`${d.day}T12:00:00`))}
+                subtitle={[
+                  d.sleep_hours != null ? S.health.sleep(d.sleep_hours.toFixed(1)) : null,
+                  d.resting_hr != null ? S.health.rhr(d.resting_hr) : null,
+                  d.hrv_ms != null ? S.health.hrv(d.hrv_ms) : null,
+                  d.steps != null ? S.health.steps(d.steps.toLocaleString()) : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              />
+            ))}
+          </ListGroup>
+        </Section>
+      ) : null}
     </Screen>
   );
 }

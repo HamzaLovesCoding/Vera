@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from typing import Deque, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,8 +13,8 @@ from ..config import settings
 from ..db import get_db
 from ..models import TrustedContact, User, utcnow
 from ..schemas import AlertIn, AlertOut, SafetyContactsIn
-from ..services.sms import SmsFailed, send_sms
 from ..security import require_patient
+from ..services.sms import SmsFailed, send_sms
 
 router = APIRouter(prefix="/safety", tags=["safety"])
 
@@ -57,25 +59,32 @@ def delete_contacts(user: User = Depends(require_patient), db: Session = Depends
     db.commit()
 
 
-def _body(message: str, lat: Optional[float], lng: Optional[float], include_location: bool) -> str:
-    when = utcnow().strftime("%H:%M UTC")
-    if not include_location:
-        return f"{message}\n\nSent from Vera at {when}."
-    loc = (
-        f"Location: https://maps.google.com/?q={lat:.5f},{lng:.5f}"
-        if lat is not None and lng is not None
-        else "Location wasn't available."
-    )
-    return f"{message}\n\n{loc}\nSent from Vera at {when}."
+@router.get("/auto-send")
+def auto_send(user: User = Depends(require_patient)) -> dict:
+    """Whether this server has a number to text from, so the app only offers what works."""
+    return {"available": settings.can_text, "practice": settings.sms_practice}
+
+
+def _text(name: str, message: str, body: AlertIn, include_location: bool) -> str:
+    # It arrives from a number the contact doesn't know, so it has to say who it's from and where to answer.
+    parts = [f"{name} sent you this with Vera:", message]
+    if include_location:
+        found = body.latitude is not None and body.longitude is not None
+        parts.append(
+            f"Location: https://maps.google.com/?q={body.latitude:.5f},{body.longitude:.5f}"
+            if found
+            else "Their location wasn't available."
+        )
+    at = (utcnow() + timedelta(minutes=body.utc_offset_min)).strftime("%I:%M %p").lstrip("0")
+    parts.append(f"Sent at {at}. Replies to this number don't reach {name}, so please call or text them directly.")
+    return "\n\n".join(parts)
 
 
 @router.post("/alert", response_model=AlertOut)
 def alert(body: AlertIn, user: User = Depends(require_patient), db: Session = Depends(get_db)) -> AlertOut:
-    """Optional: text every alert contact through Twilio, so no Send tap is needed.
+    """Text every trusted contact from Vera's number, for people who turned that on.
 
-    The app's default is to send from the phone's own Messages app and never call
-    this. It's only used when the patient turns on "Send without opening Messages".
-    Location is used for this message only and not stored.
+    The app calls this after its five-second cancel window. The location is used for this text and not stored.
     """
     c = db.get(TrustedContact, user.id)
     if c is None:
@@ -83,25 +92,30 @@ def alert(body: AlertIn, user: User = Depends(require_patient), db: Session = De
     data = _normalise(c.data)
     phones: List[str] = [x["phone"] for x in data["contacts"]]
 
-    if not settings.twilio_configured:
-        return AlertOut(sent=False, via="none", reason="not_configured", unsent=phones)
+    if not data.get("auto_send"):
+        return AlertOut(unsent=phones, reason="off")
+    if not settings.can_text:
+        return AlertOut(unsent=phones, reason="not_configured")
 
     now = time.monotonic()
-    q = _recent[user.id]
-    while q and now - q[0] > _ALERT_WINDOW_S:
-        q.popleft()
-    if len(q) >= _ALERT_MAX:
-        return AlertOut(sent=False, via="none", reason="rate_limited", unsent=phones)
+    recent = _recent[user.id]
+    while recent and now - recent[0] > _ALERT_WINDOW_S:
+        recent.popleft()
+    if len(recent) >= _ALERT_MAX:
+        return AlertOut(unsent=phones, reason="rate_limited")
+    recent.append(now)
 
-    msg = _body(data["message"], body.latitude, body.longitude, data.get("include_location", True))
-    unsent: List[str] = []
-    for phone in phones:
+    text = _text(user.display_name, data["message"], body, data.get("include_location", True))
+
+    def deliver(phone: str) -> bool:
         try:
-            send_sms(phone, msg)
+            send_sms(phone, text)
+            return True
         except SmsFailed:
-            unsent.append(phone)
-    sent_to = len(phones) - len(unsent)
-    if sent_to == 0:
-        return AlertOut(sent=False, via="none", reason="send_failed", unsent=unsent)
-    q.append(now)
-    return AlertOut(sent=True, via="twilio", sent_to=sent_to, unsent=unsent)
+            return False
+
+    # All at once: a locked iPhone gives the app only a few seconds to hear back.
+    with ThreadPoolExecutor(max_workers=len(phones)) as pool:
+        results = list(pool.map(deliver, phones))
+    unsent = [p for p, ok in zip(phones, results) if not ok]
+    return AlertOut(unsent=unsent, practice=settings.sms_practice, reason="send_failed" if unsent else None)

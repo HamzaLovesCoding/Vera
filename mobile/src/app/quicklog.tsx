@@ -204,7 +204,7 @@ export default function QuickLog() {
           <VeraMark size={168} animated />
         </View>
         <Title center>{S.quicklog.saved}</Title>
-        <Button label={S.done} onPress={() => router.replace('/home')} />
+        <Button label={S.done} onPress={() => router.dismissTo('/home')} />
       </Screen>
     );
   }

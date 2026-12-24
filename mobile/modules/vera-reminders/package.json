@@ -1,0 +1,7 @@
+{
+  "name": "vera-reminders",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Repeating reminder notifications, scheduled on the phone by iOS. No push server. Also Apple's time picker.",
+  "main": "index.ts"
+}

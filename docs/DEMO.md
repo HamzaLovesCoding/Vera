@@ -8,7 +8,7 @@ A suggested run-through of the *software*, for whoever is presenting. It is not 
    ```bash
    cd backend && source .venv/bin/activate && python -m scripts.seed_demo && uvicorn app.main:app --host 0.0.0.0 --port 8000
    ```
-2. Dashboard running (`cd dashboard && npm run dev`), signed in as `clinician@demo.vera.test` / `vera-demo-clinician`, with **Alex (synthetic)** open in a browser tab.
+2. Dashboard running (`cd dashboard && npm run dev`), signed in as `clinician@demo.vera.test` / `vera-demo-clinician`, with **James (synthetic)** open in a browser tab.
 3. Phone (or iOS Simulator) signed in as **Casey**: `casey@demo.vera.test` / `vera-demo-patient`. Casey has no clinician yet, which is what the access demo needs.
 4. On the phone, Settings → Demo tools:
    - Check-in sound result: `person_lunch`
@@ -16,7 +16,7 @@ A suggested run-through of the *software*, for whoever is presenting. It is not 
    - Quick log recording result: `risk` (switch to `voice_inside` if you'd rather not show the support screen)
    - Turn on "Use 5-second listening" (and "placeholder photo" if you're on a simulator)
 5. Phone volume low, Do Not Disturb on, Read aloud off.
-6. Set 1–3 trusted contacts for Casey (Settings → Trusted contacts) using teammates' numbers. Double tap opens Messages with the text ready; don't tap Send unless you mean it. (On the simulator, Messages isn't available and you'll see "This phone can't send texts.")
+6. Set 1–3 trusted contacts for Casey (Settings → Trusted contacts) using teammates' numbers. Run the backend with `SMS_PRACTICE=true` and leave "Send it for me" on: the whole flow runs and nothing is really sent. Without it, double tap opens Messages with the text ready (on the simulator, "This phone can't send texts"), so don't tap Send unless you mean it.
 
 7. Optional, to show the badge's camera and mic from a simulator: on the laptop, in the ML team's repo, run `BADGE_FAKE=1 BADGE_TOKEN=demo python3 badge/badge_server.py`, then in Demo tools set **Pretend badge** to `http://<laptop IP>:8001` and the token to `demo`.
 
@@ -26,8 +26,8 @@ All data shown is synthetic. Say so once, out loud, at the start.
 
 ## 0:00–0:20 · What you're looking at
 - Home screen: the **988 button is always at the top**, one tap.
-- "This is the badge simulator. The hardware button isn't built yet, so the four gestures are here on screen, using the same Bluetooth event format the badge will send."
-- Point at the "Synthetic demo data" label.
+- With the real badge connected, the home screen says **Vera badge · Connected** and the practice badge is hidden: use the button. Without it, scroll to **Practice badge**: "The same four gestures, on screen, using the same Bluetooth event format the badge sends."
+- Point at the "Synthetic demo data" label at the bottom of the screen.
 
 ## 0:20–1:30 · Check-in (single press)
 1. Tap the round badge **once**. Feel/hear one buzz.
@@ -44,26 +44,26 @@ All data shown is synthetic. Say so once, out loud, at the start.
 
 Optional 15 s variant: switch the sound result to `unclear` and show that Vera says **"Unclear"** instead of guessing.
 
-## 1:30–2:15 · Quick log + safety (long press)
-1. **Hold** the badge for 2 seconds.
+## 1:30–2:15 · Quick log + safety
+1. On Home, tap **Quick log**. (Holding the badge for 2 seconds now answers "where did that sound come from?" instead.)
 2. Rate distress, tap **Start recording**, speak for a few seconds, **Stop**.
 3. Transcript appears. With speech to text set up (Settings → Speech to text on this phone; download it before the demo), say: "That was turned into text on the phone. The recording never left it, and only an encrypted copy of the words goes to our server." Demo scenarios in Demo tools use the server's mock instead, so clear the Quick log scenario to show this.
 4. Tap **Continue**. With the `risk` scenario, the **support screen** opens immediately: calm, 988 call/text, text trusted contact. "No diagnosis, no alarm, just people to talk to. This is the only red in the app."
 5. Back to Vera.
 
 ## 2:15–2:40 · Double and triple tap
-1. **Double-tap** the badge: two buzzes, then "Texting Sam and Riley in 5…" with a huge **Cancel**. Tap Cancel → "Cancelled. Nothing was sent." (Optionally let it run: Messages opens addressed to everyone, with the message and a map link.)
-2. **Triple-tap:** "Calling 988 in 5…" → Cancel.
+1. **Double-tap** the badge: two buzzes, then "Texting Sam and Riley in 5…" with a huge **Cancel**. With a real badge, **tap it once** → a long buzz and "Cancelled. Nothing was sent." On the simulator, press Cancel. (Optionally let it run: in practice mode it says who Vera would have texted.)
+2. **Triple-tap:** "Calling 988 in 5…" → tap the badge once, or press Cancel.
 3. One sentence: "On Android it dials directly; on iPhone, Apple requires one confirmation tap, so we show the system prompt."
 
 ## 2:40–3:30 · Sharing with a clinician
-1. Phone: Settings → Clinicians & sharing → **Create an invite code**.
+1. Phone: Settings → Clinicians and sharing → **Create an invite code**.
 2. Dashboard: type the code → **Request access**. "Nothing is visible yet."
 3. Phone: **Approve** (point out the security code).
-4. Dashboard: Casey appears. Switch to the **Alex** tab:
+4. Dashboard: Casey appears. Switch to the **James** tab:
    - Banner: "not emergency monitoring".
-   - **Flags to discuss**: "More logged episodes after short sleep" and "Shift toward \"commanding voice\" reflections" (patterns built into Alex's synthetic data).
-   - Episodes per week with the sleep line, distress before vs after, triggers, themes.
+   - **Flags to discuss**: "More logged episodes after short sleep" and "Shift toward \"commanding voice\" reflections" (patterns built into James's synthetic data).
+   - Episodes per week with the sleep line, Apple Health (sleep, resting heart rate, variability, steps), distress before vs after, triggers, themes.
    - **Show reflections**: "These are decrypted here in the browser with the clinician's key. The server only stores ciphertext."
    - **What helped** and **Coping ideas Vera may suggest**: turn one idea off. "The clinician can turn off anything that isn't right for this patient. The patient sees the change in their audit log."
 

@@ -4,7 +4,7 @@ What to do when the Pi Zero 2 W parts arrive. Test one layer at a time (Pi, then
 
 Build guide, parts and wiring: `docs/HARDWARE.md` in the partner repo (armaanmansurii/reality-check-wearable).
 
-**Fast path for the demo:** steps 1, 3, 5, and the first two checks in step 6. Do steps 2 and 7 if something fails or there's time.
+**Fast path for the demo:** steps 1, 3, 5, and the first two checks in step 6. Do step 2 if something fails, and step 7 before the demo.
 
 ## Before the parts arrive
 
@@ -53,20 +53,37 @@ The simulator has no Bluetooth.
 
 ## 5. Pair in the app
 
-Settings → Badge → Scan → Connect. Firmware, mic and camera should show. Turn on "Badge takes one photo when pressed" to use the badge camera.
+Settings → Vera badge → Look for my badge → tap it. iOS should ask to pair, then to use the local network: allow both. The screen should then say **Connected** and **Mic and camera: Working**. If it says it can't reach the badge over Wi-Fi, the phone and badge are on different networks (or the network blocks it). Turn on "Take a photo when I press" to use the badge camera.
+
+Then tap each row under **What the buzzes mean**: the badge should buzz that pattern. The rows under **On your phone, after a check-in** only vibrate the phone.
 
 ## 6. End to end
 
-- [ ] **Single press on the badge** → a check-in on the phone using the badge's sound (and photo, if on), and the badge buzzes the answer.
+- [ ] **The badge's screen** shows a face that blinks. A press changes it (listening face, message, phone or microphone, then "See your phone"), and it says "Phone not connected" if no phone is listening.
+- [ ] **Single press on the badge** → a check-in on the phone using the badge's sound (and photo, unless turned off), one buzz on the badge for the press, and the answer on the phone's screen.
 - [ ] **Breathing** from the coping card → the motor pulses in time with the circle on screen and stops if you leave early.
 - [ ] **"Did that help?"** → the dashboard's "What helped" updates.
-- [ ] **Quick log with speech to text on the phone:** Settings → Speech to text on this phone → Download, then hold the badge 2 s and record. The screen says it's turning it into text on this phone.
+- [ ] **Hold the badge 2 s** → straight to where the sound came from, with no distress question and nothing saved. Hold again on that screen to check again.
+- [ ] **Quick log with speech to text on the phone:** Settings → Speech to text on this phone → Download, then tap Quick log on Home and record. The screen says it's turning it into text on this phone.
 - [ ] **Teach Vera my voice**, then a check-in while you talk says it's your own voice.
 - [ ] **Switch the Pi off mid check-in** → the app falls back to the phone's mic.
 
-## 7. Battery
+- [ ] **Walk out of range and back**, then **unplug and replug the badge** → the home screen says it's out of range, then Connected again, without touching anything. The first press after that works.
+- [ ] **Close Vera and open it again** → it reconnects by itself.
 
-Charge fully, use it normally, time it. The 5–8 hour estimate is unmeasured. The camera stays switched on so a photo is ready at once, and that is probably the biggest drain. If the battery falls short, switching it on only for each press is the first fix (costs about a second per photo).
+**With the phone locked** (DECISIONS.md D52). Set `SMS_PRACTICE=true` in `backend/.env` first so no real text goes out, and turn on "Send it for me" in Settings → Trusted contacts. Lock the phone and wait a minute before each one.
+
+- [ ] **Double tap, then nothing** → a short buzz each second, then two long ones. Unlock: "Practice mode".
+- [ ] **Double tap, then one tap** during the countdown → one long buzz. Unlock: "Cancelled. Nothing was sent."
+- [ ] **Double tap, then one tap right at the end** → still cancelled.
+- [ ] **Triple tap, then one tap** → one long buzz, no call.
+- [ ] **Four quick taps** → the call countdown keeps going. Tap once to cancel it.
+- [ ] **Triple tap, then nothing** → five short buzzes. Unlock: the iPhone asks whether to call 988. **Press Cancel there.** It's the real line.
+- [ ] **Double tap after the phone has been locked for an hour.** This is the one iOS is most likely to break.
+
+## 7. Power
+
+The badge has no battery inside: it runs from a power bank by cable. Check that the power bank doesn't switch itself off when the badge draws little current (many do after a few minutes), and time how long it lasts. The camera stays switched on so a photo is ready at once, and that is probably the biggest drain.
 
 ## Demo-day traps
 

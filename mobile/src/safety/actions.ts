@@ -8,26 +8,23 @@
  * - iOS: Apple does not let apps place calls without the user confirming.
  *   Opening tel:988 shows the system "Call 988?" prompt; one more tap calls.
  *
- * TEXTING — sent from the phone's own Messages app, to all 1-3 alert
- * contacts at once, so it comes from the user's number. Neither iOS nor
- * Android lets an app send a text without the user tapping Send (Google Play
- * restricts SEND_SMS to default SMS apps), so the compose sheet opens with
- * everything filled in. Location goes straight from the phone to the
- * contacts; Vera's server never sees it.
- *
- * Optional: with "Send without opening Messages" on, the server sends through
- * Twilio instead (no tap needed). Anyone it couldn't reach gets the normal
- * compose sheet.
+ * TEXTING — to all 1-3 trusted contacts at once, one of two ways:
+ * - If the person turned it on, Vera's server sends it from Vera's own number.
+ *   Nobody taps Send, so it works with the phone locked. The location passes
+ *   through the server and isn't kept there.
+ * - Otherwise, or if that fails, the phone's own Messages app opens with
+ *   everything filled in. iOS has no way for an app to send from the person's
+ *   number without them tapping Send, and it only opens on an unlocked phone.
  */
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Location from 'expo-location';
 import * as SMS from 'expo-sms';
-import { Linking, PermissionsAndroid, Platform } from 'react-native';
+import { AppState, Linking, PermissionsAndroid, Platform } from 'react-native';
 
 import { api } from '../api/client';
-import type { AlertOut, SafetyContacts } from '../api/types';
+import type { AlertContact, AlertOut, SafetyContacts } from '../api/types';
 import { S } from '../copy/strings';
-import { usePrefs } from '../store/prefs';
+import { signalBadge } from '../feedback/haptics';
 
 export const CRISIS_NUMBER = '988';
 
@@ -66,7 +63,7 @@ export async function text988(): Promise<boolean> {
   }
 }
 
-type LatLng = { latitude: number; longitude: number };
+export type LatLng = { latitude: number; longitude: number };
 
 /** Asked when the user saves contacts with location on, so it never pops up mid-alert. */
 export async function askLocationPermission(): Promise<boolean> {
@@ -77,20 +74,19 @@ export async function askLocationPermission(): Promise<boolean> {
   }
 }
 
-async function currentLocation(): Promise<LatLng | null> {
-  try {
-    const perm = await Location.requestForegroundPermissionsAsync();
-    if (!perm.granted) return null;
-    const pos = await Promise.race([
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-      new Promise<null>((r) => setTimeout(() => r(null), 6000)),
-    ]);
-    if (pos) return { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
-    const last = await Location.getLastKnownPositionAsync();
-    return last ? { latitude: last.coords.latitude, longitude: last.coords.longitude } : null;
-  } catch {
-    return null;
-  }
+/** Older than this and it could send someone to the wrong place, so the text says there's no location. */
+const LOCATION_MAX_AGE_MS = 10 * 60_000;
+
+/** Never throws, and takes 6 seconds at most. Usually null on a locked phone: iOS only shares it while Vera is open. */
+export async function currentLocation(): Promise<LatLng | null> {
+  const find = async () => {
+    const open = AppState.currentState === 'active';
+    const perm = await (open ? Location.requestForegroundPermissionsAsync() : Location.getForegroundPermissionsAsync());
+    return perm.granted ? Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }) : null;
+  };
+  const pos = await Promise.race([find().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+  const best = pos ?? (await Location.getLastKnownPositionAsync({ maxAge: LOCATION_MAX_AGE_MS }).catch(() => null));
+  return best ? { latitude: best.coords.latitude, longitude: best.coords.longitude } : null;
 }
 
 export function alertBody(message: string, loc: LatLng | null, includeLocation: boolean, now = new Date()): string {
@@ -100,31 +96,27 @@ export function alertBody(message: string, loc: LatLng | null, includeLocation: 
   return S.safety.alertBody(message, map, time, true);
 }
 
-export type AlertResult =
-  | { kind: 'sent' } // sent by the server, or the user tapped Send (iOS reports this)
-  | { kind: 'cancelled' } // the user closed the Messages sheet without sending
-  | { kind: 'handed_off' } // Android: Messages opened; it doesn't say whether they sent it
-  | { kind: 'unavailable' };
-
-export async function sendTrustedAlert(s: SafetyContacts): Promise<AlertResult> {
-  const loc = s.include_location ? await currentLocation() : null;
-  let phones = s.contacts.map((c) => c.phone);
-
-  if (usePrefs.getState().alertViaServer) {
-    try {
-      const r = await api.post<AlertOut>('/safety/alert', loc ?? {});
-      if (r.sent && r.unsent.length === 0) return { kind: 'sent' };
-      if (r.unsent.length) phones = r.unsent;
-    } catch {
-      // Server unreachable: send from the phone instead.
-    }
+/** Asks Vera's server to text everyone. `unsent` is whoever it couldn't text, which is everyone if it can't be reached. */
+export async function sendFromVera(s: SafetyContacts, loc: LatLng | null): Promise<{ unsent: AlertContact[]; practice: boolean }> {
+  try {
+    const r = await api.post<AlertOut>(
+      '/safety/alert',
+      { ...loc, utc_offset_min: -new Date().getTimezoneOffset() },
+      { timeoutMs: 12_000, beforeSignOut: () => signalBadge('needsPhone') },
+    );
+    return { unsent: s.contacts.filter((c) => r.unsent.includes(c.phone)), practice: r.practice };
+  } catch {
+    return { unsent: s.contacts, practice: false };
   }
+}
 
-  if (!(await SMS.isAvailableAsync())) return { kind: 'unavailable' };
-  const { result } = await SMS.sendSMSAsync(phones, alertBody(s.message, loc, s.include_location));
-  if (result === 'sent') return { kind: 'sent' };
-  if (result === 'cancelled') return { kind: 'cancelled' };
-  return { kind: 'handed_off' };
+/** What became of the Messages sheet. Android opens the app and can't say whether the text was sent. */
+export type MessagesResult = 'sent' | 'cancelled' | 'handed_off' | 'unavailable';
+
+export async function openMessages(s: SafetyContacts, to: AlertContact[], loc: LatLng | null): Promise<MessagesResult> {
+  if (!(await SMS.isAvailableAsync())) return 'unavailable';
+  const { result } = await SMS.sendSMSAsync(to.map((c) => c.phone), alertBody(s.message, loc, s.include_location));
+  return result === 'unknown' ? 'handed_off' : result;
 }
 
 export function joinNames(contacts: { name: string }[]): string {

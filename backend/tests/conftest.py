@@ -9,7 +9,8 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["JWT_SECRET"] = secrets.token_urlsafe(48)
 os.environ["DATA_ENCRYPTION_KEY"] = base64.b64encode(os.urandom(32)).decode()
 os.environ["USE_MOCK_ML"] = "true"
-for k in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"):
+# A developer's own .env must never make the tests send real texts.
+for k in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "SMS_PRACTICE"):
     os.environ[k] = ""
 
 from dataclasses import dataclass, field  # noqa: E402

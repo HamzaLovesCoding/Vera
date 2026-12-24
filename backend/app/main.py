@@ -49,7 +49,7 @@ def create_app() -> FastAPI:
 
     @app.get("/health-check")
     def health_check() -> dict:
-        return {"ok": True, "mock_ml": settings.use_mock_ml, "twilio": settings.twilio_configured}
+        return {"ok": True, "mock_ml": settings.use_mock_ml}
 
     for r in (auth, e2e, checkins, journal, access, clinician, safety, health, coping, voice):
         app.include_router(r.router)

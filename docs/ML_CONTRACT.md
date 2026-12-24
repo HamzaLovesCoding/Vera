@@ -179,7 +179,7 @@ Request
   }
 }
 ```
-`health` is empty unless the patient also turned on health sharing. Any health field can be `null`. `coping` has one item per coping idea the coach suggested at a check-in; `rating` is `null` if the patient didn't try it or didn't answer.
+`health` is empty unless the patient also turned on health sharing. Any health field can be `null`. `sleep_hours` is the night that ended on `day`. Every `at` has an offset: the patient's own when their phone has sent it, otherwise UTC, so match `at` to `day` by its date as written, without converting to UTC first. `coping` has one item per coping idea the coach suggested at a check-in; `rating` is `null` if the patient didn't try it or didn't answer.
 
 Response
 ```json

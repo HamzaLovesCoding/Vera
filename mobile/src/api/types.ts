@@ -118,18 +118,22 @@ export type Grant = {
 export type AuditEvent = { id: string; clinician_name: string; action: string; resource: string; at: string };
 export type AlertContact = { name: string; phone: string };
 /** The 1-3 people a double tap texts, what they get, and whether location is added. */
-export type SafetyContacts = { contacts: AlertContact[]; message: string; include_location: boolean };
-export type AlertOut = {
-  sent: boolean;
-  via: 'twilio' | 'none';
-  reason?: string | null;
-  sent_to: number;
-  unsent: string[];
+export type SafetyContacts = {
+  contacts: AlertContact[];
+  message: string;
+  include_location: boolean;
+  /** Vera's server sends the text, so nobody has to tap Send. Missing on contacts saved before this existed. */
+  auto_send?: boolean;
 };
+/** Whether the server has a number to text from. In practice mode it only pretends to send. */
+export type AutoSend = { available: boolean; practice: boolean };
+export type AlertOut = { unsent: string[]; practice: boolean; reason: string | null };
 export type HealthDay = {
   day: string;
   sleep_hours?: number | null;
   resting_hr?: number | null;
   hrv_ms?: number | null;
   steps?: number | null;
+  /** The phone's time zone that day, in minutes from UTC. */
+  utc_offset_min?: number | null;
 };

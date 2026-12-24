@@ -15,7 +15,7 @@ For whoever builds the badge (ESP32 or Raspberry Pi). The phone side is `mobile/
 |---|---|
 | Local name | `Vera Badge` |
 | Advertised service UUID | `7e5a0001-6c1f-4d6b-9a2e-5b8f3c1d0e01` |
-| Interval | 100–250 ms while unpaired, 1 s after bonding (battery) |
+| Interval | 100–250 ms while unpaired, 1 s after bonding (saves power) |
 
 ## Security
 
@@ -36,7 +36,7 @@ Service **Vera Badge** `7e5a0001-6c1f-4d6b-9a2e-5b8f3c1d0e01`
 | Media Token | `7e5a0008-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Read (**encrypted**) | ASCII, ≤ 64 bytes |
 | Media Key | `7e5a0009-6c1f-4d6b-9a2e-5b8f3c1d0e01` | Read (**encrypted**) | 32 bytes |
 
-Also include the standard **Battery Service** `0x180F` with **Battery Level** `0x2A19` (uint8 %, Read + Notify).
+Optional: the standard **Battery Service** `0x180F` with **Battery Level** `0x2A19`. The app ignores it, because the current badge has no battery and can't measure its power bank.
 
 All multi-byte integers are **little-endian**.
 
@@ -62,14 +62,25 @@ Preset form (1 byte):
 
 | Value | Pattern | Phone meaning |
 |---|---|---|
-| `0x01` | 1 short pulse (60 ms) | Press acknowledged |
-| `0x02` | 1 long pulse (400 ms) | Check-in: nothing picked up |
+| `0x01` | 1 pulse (200 ms) | Press acknowledged |
+| `0x02` | 1 pulse (200 ms) | Check-in: nothing picked up |
 | `0x03` | 2 pulses (150 ms on, 150 ms off) | Check-in: speech picked up, source identified |
 | `0x04` | 3 pulses (150 on / 150 off) | Check-in: unclear, look at the phone |
 | `0x05` | 2 quick pulses (80 on / 120 off) | Double tap confirmed (texting in 5 s) |
 | `0x06` | 3 quick pulses (80 on / 120 off) | Triple tap confirmed (calling 988 in 5 s) |
 
 Custom form (4 bytes): `0xFF, count, on_ms/10, off_ms/10`. Example `FF 02 0F 0F` = 2 pulses of 150 ms with 150 ms gaps. Clamp `count` to 1–5 and on/off to 30–800 ms.
+
+The app uses the custom form to say how a text or call is going, for someone whose phone is in a pocket (DECISIONS.md D52):
+
+| Bytes | Feels like | Meaning |
+|---|---|---|
+| `FF 01 08 08` | 1 short pulse, each second | Counting down. One press cancels |
+| `FF 01 50 08` | 1 long pulse (800 ms) | Cancelled |
+| `FF 02 32 1E` | 2 long pulses (500 ms) | The text was sent |
+| `FF 05 0F 0F` | 5 short pulses (150 ms) | Take out your phone |
+
+The badge doesn't need to know a countdown is running. It reports the cancelling press like any other, and the phone decides what it means.
 
 Breathing form (4 bytes): `0xFE, inhale/100 ms, exhale/100 ms, cycles`. A long buzz marks each in-breath and a short one each out-breath. Default `FE 28 3C 06` = 4 s in, 6 s out, 6 breaths (one minute). Clamp inhale to 2–8 s, exhale to 2–10 s, cycles to 1–12. The app no longer sends this form: it writes `FF 05 14 14` at 0 s and 2 s of each in-breath instead (DECISIONS.md D39).
 
@@ -82,7 +93,7 @@ Stop (1 byte): `0x00` stops whatever is playing. The phone sends it when the per
 | 0 | version `0x01` |
 | 1 | firmware major |
 | 2 | firmware minor |
-| 3 | flags: bit0 = has mic, bit1 = has camera, bit2 = charging |
+| 3 | flags: bit0 = has mic, bit1 = has camera, bit2 = charging (ignored by the app) |
 
 ### Media URL, Media Token and Media Key (read)
 
@@ -106,7 +117,7 @@ Match the on-screen simulator (`mobile/src/badge/events.ts`) so the two feel the
 - **Taps**: count releases. Each new press within **400 ms** of the previous release continues the sequence.
   - 3rd release → send `0x03` immediately.
   - Otherwise, 400 ms after the last release with no new press → send `0x01` (1 tap) or `0x02` (2 taps).
-- Buzz the motor with pattern `0x01` on every recognised gesture so the wearer knows it registered. The phone sends the confirm patterns (`0x05`/`0x06`) for double/triple.
+- Buzz the motor with pattern `0x01` on every recognised gesture so the wearer knows it registered. The app doesn't send `0x01` itself. The phone sends the confirm patterns (`0x05`/`0x06`) for double/triple, then the progress buzzes below. It no longer sends the check-in answers (`0x02`–`0x04`); the badge still accepts them (DECISIONS.md D50).
 
 Pseudo-code:
 
@@ -123,7 +134,7 @@ on_tap_timer(): send_event(taps == 2 ? 0x02 : 0x01); taps = 0
 
 ## Hardware notes
 
-- The current build is a **Raspberry Pi Zero 2 W** (camera, USB mic, one motor, UPS board). Its code, wiring and setup are in the ML team's repo: `badge/vera_ble.py`, `badge/badge_server.py`, `docs/HARDWARE.md`.
+- The current build is a **Raspberry Pi Zero 2 W** (camera, USB mic, one motor), powered from an external power bank by cable. Its code, wiring and setup are in the ML team's repo: `badge/vera_ble.py`, `badge/badge_server.py`, `docs/HARDWARE.md`.
 - ESP32-S3 or ESP32-C3 with NimBLE would use far less power but can't run the camera and Wi-Fi media easily.
 - Button to GPIO with internal pull-up; vibration motor through a transistor or a DRV2605L haptic driver.
 - Test without the app using **nRF Connect** (iOS/Android): connect, enable notifications on Button Event, press the button, check the bytes.

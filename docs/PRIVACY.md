@@ -10,15 +10,16 @@ Vera handles some of the most sensitive data a person has. This document says ex
 |---|---|---|---|
 | Check-in audio (15 s) | Phone memory → server memory → ML service | TLS in transit. **Never written to disk** on the phone or server. Discarded after analysis. | The ML service, briefly |
 | Check-in photo | Phone → server memory → ML service | TLS. Camera's temp file deleted right after reading. Never stored. | The ML service, briefly |
-| Badge sound and photo (if a badge is connected; the photo only if turned on) | Badge RAM → phone memory (local Wi-Fi) → server memory → ML service | Badge-to-phone: **encrypted** (XChaCha20-Poly1305) on the local Wi-Fi with a key that only travels over bonded Bluetooth, plus a per-badge token. Phone-to-server: TLS. Never written to disk on the badge, phone or server | The ML service, briefly |
+| Badge sound and photo (if a badge is connected; the photo is on by default and can be turned off) | Badge RAM → phone memory (local Wi-Fi) → server memory → ML service | Badge-to-phone: **encrypted** (XChaCha20-Poly1305) on the local Wi-Fi with a key that only travels over bonded Bluetooth, plus a per-badge token. Phone-to-server: TLS. Never written to disk on the badge, phone or server | The ML service, briefly |
 | Voiceprint (only after "Teach Vera my voice") | Stored on server, sent with each check-in's audio | AES-256-GCM at rest. 192 numbers derived from the voice; the recording itself is never kept. **Biometric-derived data**: "Forget my voice" deletes it | The server; the ML service per request |
 | Coping coach model and "Did that help?" answers | Stored on server, sent to the ML service per suggestion | AES-256-GCM at rest. Only numbers, strategy ids (like `hum`) and ratings; no text, sound or photos | The server; the ML service per request; clinicians see per-idea totals; the insights service only if analysis is on |
 | Quick log recording | **With speech to text on the phone set up:** stays in phone memory, turned into text there. **Otherwise:** phone memory → server memory → ML service | Never stored. TLS when sent | Nobody but the phone, or the ML service briefly |
 | Reflection text, saved check-in words | Stored on server | **End-to-end encrypted** (libsodium) on the phone before upload | The patient + clinicians they approved. **Not the server.** |
 | Ratings, categories, triggers, timestamps | Stored on server | TLS + **AES-256-GCM at rest** | The server; clinicians the patient approved; the insights service only if analysis is on |
-| Health metrics (sleep, HR, HRV, steps) | Stored on server only if sharing is on | TLS + AES-256-GCM at rest | Same as above |
-| Trusted contacts (1–3 names and numbers, message) | Stored on server | AES-256-GCM at rest | The server (so they survive a reinstall, and for the optional server-sent mode) |
-| Location (double tap) | **Default:** phone → the phone's own Messages app → contacts. Vera's server never sees it. **Optional "Send without opening Messages":** phone → server → Twilio → contacts | Carrier SMS (not encrypted by Vera). Never stored by Vera | The trusted contacts |
+| Health metrics (sleep, HR, HRV, steps, UTC offset) | Stored on server only if sharing is on | TLS + AES-256-GCM at rest | Same as above |
+| Trusted contacts (1–3 names and numbers, message) | Stored on server. With "Send it for me" on, the numbers and message also go to Twilio when a text is sent | AES-256-GCM at rest | The server (so they survive a reinstall); Twilio, for texts it sends |
+| Location (double tap) | **"Send it for me" on:** phone → server memory → Twilio → contacts. **Off:** phone → the phone's own Messages app → contacts, and Vera's server never sees it | TLS as far as Twilio, then carrier SMS (not encrypted). Never stored or logged by Vera. **Twilio keeps its own record of the texts it sends** | The trusted contacts; with it on, also the server briefly, and Twilio |
+| Medication list, times and today's marks | The phone's Keychain only. Never sent anywhere | iOS Keychain. Reminders on the lock screen don't mention medication | The person. **Not the server, not clinicians** |
 | Passwords | Server | Argon2id hash | Nobody |
 
 ## End-to-end encryption
@@ -72,7 +73,15 @@ What would go further: running the check-in's sound and vision models on the pho
 ## Apple Health
 
 - Off by default; asks for read-only HealthKit permission for sleep, resting heart rate, HRV and steps. Vera never writes to Health.
+- While sharing is on, the phone sends the last 30 days when the app opens (at most once an hour) and when the person presses Sync. Each day has the four numbers and the phone's offset from UTC, which gives a rough idea of region but not a location.
+- Clinicians the person has approved see the daily numbers on the dashboard.
 - Turning sharing off **deletes every synced health day** from the server in the same request.
+
+## Medication reminders
+
+- The list never leaves the phone. iOS schedules the reminders locally, with no push server.
+- It stays in the Keychain after signing out, under that account, so it's there at the next sign-in. Another account on the same phone can't see it. iOS can keep Keychain items after an app is deleted, so **Delete all my data** is the way to remove it.
+- Vera asks for notification permission the first time someone saves a medication with reminders on, not before.
 
 ## Raw audio and images
 
@@ -104,7 +113,7 @@ Not done yet (needed before real use): rate limiting on login, refresh tokens, 2
 
 ## "Delete all my data"
 
-Settings → Delete all my data asks twice, then calls `DELETE /me`, which deletes the user row. Every patient-owned table has `ON DELETE CASCADE`, so check-ins, journal entries, health data, key envelopes, trusted contact, invites, access grants, audit log, cached insights, the voiceprint and the coping coach's model are removed in the same transaction. The phone then wipes its token, keys and preferences from the Keychain. `test_delete_all.py` checks that no row in any table mentions the user afterwards.
+Settings → Delete all my data asks twice, then calls `DELETE /me`, which deletes the user row. Every patient-owned table has `ON DELETE CASCADE`, so check-ins, journal entries, health data, key envelopes, trusted contact, invites, access grants, audit log, cached insights, the voiceprint and the coping coach's model are removed in the same transaction. The phone then wipes its token, keys, preferences and medication list from the Keychain. `test_delete_all.py` checks that no row in any table mentions the user afterwards.
 
 Not covered: database backups taken before deletion (a real deployment needs a backup-retention policy), and copies the clinician already read.
 

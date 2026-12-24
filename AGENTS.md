@@ -28,5 +28,5 @@ Start with **[docs/INTEGRATION.md](docs/INTEGRATION.md)**. It describes what the
 ## Checks before calling a change done
 
 - Backend: `cd backend && pytest`
-- Mobile: `cd mobile && npm run typecheck && npm run check:copy && npm run check:extract`
+- Mobile: `cd mobile && npm run typecheck && npm run check:copy && npm run check:extract && npm run check:badge && npm run check:health && npm run check:trends && npm run check:safety`
 - Dashboard: `cd dashboard && npm run build`

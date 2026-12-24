@@ -1,18 +1,23 @@
 import { Alert } from 'react-native';
 
-import { connectBadge, disconnectBadge, scanForBadges, useBadgeBle } from '../../badge/ble';
+import { checkBadgeMedia } from '../../badge/badgeMedia';
+import { connectBadge, forgetBadge, scanForBadges, sendBadgeHaptic, useBadgeBle } from '../../badge/ble';
 import { S } from '../../copy/strings';
+import { BADGE_HAPTIC_IDS, type BadgeSignal, type HapticPattern, signalBadge, vibrate } from '../../feedback/haptics';
 import { usePrefs } from '../../store/prefs';
-import { Body, Button, Card, Screen, Spinner, ToggleRow } from '../../ui/components';
-import { font } from '../../ui/theme';
+import { Body, Button, ListGroup, ListRow, Screen, Section, Spinner, ToggleRow } from '../../ui/components';
 
-const yesNo = (v: boolean) => (v ? S.badge.present : S.badge.absent);
+const BUZZES = Object.keys(S.badge.buzzes) as (HapticPattern & keyof typeof S.badge.buzzes)[];
+const SIGNALS = Object.keys(S.badge.signals) as BadgeSignal[];
+const PHONE_BUZZES = Object.keys(S.badge.phoneBuzzes) as (HapticPattern & keyof typeof S.badge.phoneBuzzes)[];
 
 export default function BadgeSettings() {
   const ble = useBadgeBle();
   const showSimulator = usePrefs((p) => p.showSimulator);
   const badgePhoto = usePrefs((p) => p.badgePhoto);
   const update = usePrefs((p) => p.update);
+  const connected = ble.status === 'connected';
+  const waiting = ble.status === 'waiting';
 
   async function scan() {
     const r = await scanForBadges();
@@ -21,49 +26,107 @@ export default function BadgeSettings() {
 
   return (
     <Screen>
-      <Body>{S.badge.connectBody}</Body>
-      {ble.status === 'connected' ? (
-        <Card tone="sage">
-          <Body style={{ fontFamily: font.bold }}>{ble.deviceName}</Body>
-          {ble.info ? (
-            <>
-              {ble.info.firmware ? <Body muted>{`${S.badge.firmware}: ${ble.info.firmware}`}</Body> : null}
-              {ble.info.battery != null ? (
-                <Body muted>{`${S.badge.battery}: ${ble.info.battery}%${ble.info.charging ? ` · ${S.badge.charging}` : ''}`}</Body>
-              ) : null}
-              <Body muted>{`${S.badge.hasMic}: ${yesNo(ble.info.hasMic)} · ${S.badge.hasCamera}: ${yesNo(ble.info.hasCamera)}`}</Body>
-            </>
-          ) : null}
-          <Button variant="secondary" label={S.badge.disconnect} onPress={() => void disconnectBadge()} />
-        </Card>
-      ) : (
-        <Button label={S.badge.scan} onPress={scan} busy={ble.status === 'scanning' || ble.status === 'connecting'} />
-      )}
-      {ble.status === 'scanning' ? <Spinner label={S.badge.scanning} /> : null}
-      {ble.status === 'idle' && ble.found.length === 0 ? null : null}
-      {ble.status !== 'connected'
-        ? ble.found.map((d) => (
-            <Card key={d.id}>
-              <Body>{d.name}</Body>
-              <Button
-                label={S.badge.connect}
-                onPress={() => connectBadge(d.id, d.name).catch(() => Alert.alert(S.badge.notFound))}
+      <Body muted>{S.badge.connectBody}</Body>
+
+      {connected || waiting ? (
+        <>
+          <ListGroup>
+            <ListRow
+              icon="radio-button-on-outline"
+              title={ble.deviceName ?? ble.saved?.name ?? S.badge.connectTitle}
+              subtitle={connected ? S.badge.connected : `${S.badge.waiting}. ${S.badge.waitingDetail}`}
+            />
+            {connected && ble.media ? (
+              <ListRow
+                icon="wifi-outline"
+                title={S.badge.media}
+                subtitle={S.badge.mediaState[ble.media]}
+                onPress={ble.media === 'ok' || ble.media === 'checking' ? undefined : () => void checkBadgeMedia()}
               />
-            </Card>
-          ))
-        : null}
-      <Card>
-        <ToggleRow
-          icon="camera-outline"
-          label={S.badge.photoToggle}
-          detail={S.badge.photoToggleDetail}
-          value={badgePhoto}
-          onChange={(v) => update({ badgePhoto: v })}
+            ) : null}
+            {ble.info ? <ListRow icon="hardware-chip-outline" title={S.badge.firmware} subtitle={ble.info.firmware} /> : null}
+          </ListGroup>
+          <Button variant="secondary" label={S.badge.forget} onPress={() => void forgetBadge()} />
+        </>
+      ) : (
+        <Button
+          icon="bluetooth-outline"
+          label={S.badge.scan}
+          onPress={scan}
+          busy={ble.status === 'scanning' || ble.status === 'connecting'}
         />
-      </Card>
-      <Card>
-        <ToggleRow label={S.badge.showSimulator} value={showSimulator} onChange={(v) => update({ showSimulator: v })} />
-      </Card>
+      )}
+
+      {ble.status === 'scanning' ? <Spinner label={S.badge.scanning} /> : null}
+      {!connected && !waiting && ble.found.length ? (
+        <ListGroup>
+          {ble.found.map((d) => (
+            <ListRow
+              key={d.id}
+              icon="radio-button-on-outline"
+              title={d.name}
+              subtitle={S.badge.connect}
+              onPress={() => connectBadge(d.id, d.name).catch(() => Alert.alert(S.badge.notFound))}
+            />
+          ))}
+        </ListGroup>
+      ) : null}
+
+      <Section title={S.badge.camera} footer={S.badge.photoToggleDetail}>
+        <ListGroup>
+          <ToggleRow
+            grouped
+            icon="camera-outline"
+            label={S.badge.photoToggle}
+            value={badgePhoto}
+            onChange={(v) => update({ badgePhoto: v })}
+          />
+        </ListGroup>
+      </Section>
+
+      <Section title={S.badge.buzzTitle} footer={S.badge.buzzFooter}>
+        <ListGroup>
+          <ListRow
+            icon="pulse-outline"
+            title={S.badge.buzzPress.title}
+            subtitle={S.badge.buzzPress.body}
+            onPress={() => void sendBadgeHaptic(BADGE_HAPTIC_IDS.press)}
+          />
+          {BUZZES.map((p) => (
+            <ListRow key={p} icon="pulse-outline" title={S.badge.buzzes[p].title} subtitle={S.badge.buzzes[p].body} onPress={() => void vibrate(p)} />
+          ))}
+          {SIGNALS.map((p) => (
+            <ListRow key={p} icon="pulse-outline" title={S.badge.signals[p].title} subtitle={S.badge.signals[p].body} onPress={() => void signalBadge(p)} />
+          ))}
+          <ListRow icon="leaf-outline" title={S.badge.buzzBreathing.title} subtitle={S.badge.buzzBreathing.body} />
+        </ListGroup>
+      </Section>
+
+      <Section title={S.badge.phoneBuzzTitle} footer={S.badge.phoneBuzzFooter}>
+        <ListGroup>
+          {PHONE_BUZZES.map((p) => (
+            <ListRow
+              key={p}
+              icon="phone-portrait-outline"
+              title={S.badge.phoneBuzzes[p].title}
+              subtitle={S.badge.phoneBuzzes[p].body}
+              onPress={() => void vibrate(p)}
+            />
+          ))}
+        </ListGroup>
+      </Section>
+
+      <Section title={S.badge.simulatorTitle} footer={S.badge.demoFooter}>
+        <ListGroup>
+          <ToggleRow
+            grouped
+            icon="phone-portrait-outline"
+            label={S.badge.showSimulator}
+            value={showSimulator}
+            onChange={(v) => update({ showSimulator: v })}
+          />
+        </ListGroup>
+      </Section>
     </Screen>
   );
 }

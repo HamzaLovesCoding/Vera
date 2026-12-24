@@ -1,0 +1,7 @@
+{
+  "name": "vera-background",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Asks iOS for a little more time to finish a text after a badge press while the phone is locked.",
+  "main": "index.ts"
+}

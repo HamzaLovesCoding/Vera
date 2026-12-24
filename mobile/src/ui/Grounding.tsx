@@ -50,7 +50,7 @@ export function Grounding({ objects, onDone }: { objects: string[]; onDone: () =
   return (
     <Card tone="sage" style={{ alignItems: 'stretch' }}>
       <View style={{ alignItems: 'center' }} accessible accessibilityLabel={`${s.n}`}>
-        <Text style={{ fontSize: 80, fontFamily: font.display, color: colors.sageText }}>{s.n}</Text>
+        <Text style={{ fontSize: 80, fontFamily: font.bold, color: colors.sageText }}>{s.n}</Text>
       </View>
       <Text style={{ fontSize: type.large, fontFamily: font.semibold, color: colors.text, textAlign: 'center' }}>{s.prompt}</Text>
       <Body muted style={{ textAlign: 'center', marginBottom: space.sm }}>

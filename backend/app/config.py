@@ -32,6 +32,8 @@ class Settings:
     twilio_account_sid: str = field(default_factory=lambda: os.getenv("TWILIO_ACCOUNT_SID", ""))
     twilio_auth_token: str = field(default_factory=lambda: os.getenv("TWILIO_AUTH_TOKEN", ""))
     twilio_from_number: str = field(default_factory=lambda: os.getenv("TWILIO_FROM_NUMBER", ""))
+    # Pretend to text, for trying the flow before the number is approved. The app says nothing was really sent.
+    sms_practice: bool = field(default_factory=lambda: _bool("SMS_PRACTICE"))
     cors_origins: List[str] = field(
         default_factory=lambda: [
             o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()
@@ -51,8 +53,10 @@ class Settings:
         return key
 
     @property
-    def twilio_configured(self) -> bool:
-        return bool(self.twilio_account_sid and self.twilio_auth_token and self.twilio_from_number)
+    def can_text(self) -> bool:
+        return self.sms_practice or bool(
+            self.twilio_account_sid and self.twilio_auth_token and self.twilio_from_number
+        )
 
     def validate(self) -> None:
         if not self.jwt_secret or self.jwt_secret == "replace-me" or len(self.jwt_secret) < 32:

@@ -20,7 +20,7 @@ Everything is on `main` in both repos (`demo-night` is the same commit). Model r
 
 - New check-in: results, breathing, one idea, "Did that help?", distress after. Every step can be skipped. Run start to finish in the simulator (`docs/night-screenshots/`).
 - Possible threat: support opens first and breathing waits for a tap. Breathing stops on Stop, on leaving the screen, and in the background.
-- Every dashboard panel loads for Alex, with the short-sleep pattern and the synthetic label. No seed change needed.
+- Every dashboard panel loads for James, with the short-sleep pattern and the synthetic label. No seed change needed.
 - Right about a person being in a photo 95% of the time. Made-up words on 3 of 100 clips with no speech. 200 requests in a row, no errors.
 - Checks pass: backend 112, ML 192 (1 skipped), mobile typecheck/copy/extract, dashboard build.
 
@@ -56,11 +56,11 @@ cd ~/Developer/vera/mobile && npm start
 ## 10-minute checklist: real iPhone and badge
 
 1. Same Wi-Fi. `ipconfig getifaddr en0` must match `mobile/.env` (192.168.12.136 last night). If not, edit it and redo step 5.
-2. Sign out, sign in as Alex. Settings → Badge → Look for my badge.
+2. Sign out, sign in as James. Settings → Vera badge → Look for my badge.
 3. Press once and say a sentence. Results should say "Sound from your badge" and show your words.
 4. Next. The badge should buzz about 4 s on "Breathe in" and stay still on "Breathe out". Tap Stop mid-buzz.
 5. Does the phone vibrate too? iOS may mute it while the mic is on. If so, turn off "Keep the last 15 seconds ready".
-6. Try the idea, answer "Did that help?", finish. Refresh Alex on the dashboard.
+6. Try the idea, answer "Did that help?", finish. Refresh James on the dashboard.
 7. Double press, then **Cancel** within 5 s. Nothing should be sent.
 
 ## If main breaks
@@ -74,6 +74,6 @@ Database backup: `~/vera-backups/vera-dev-2026-12-22-0055.db`. To demo without m
 ## Choices I made
 
 - **No per-patient coach folder or `forget_coping`.** Vera already had a coach that keeps each person's data encrypted in its own database and deletes it with the account. The folder would have put unencrypted patient data on the ML machine (docs/DECISIONS.md D30, D39).
-- "Reach out" opens a blank text and never sends. The other text screen can send by itself after a countdown.
+- "Reach out" opens a blank text and never sends. The double-tap text can now send itself (docs/DECISIONS.md D52).
 - In the iPhone 18 Pro simulator, Demo tools now hold my test token and key. Re-enter yours.
 - Test datasets are in `~/vera-eval` (about 4 GB). Delete them whenever you like.

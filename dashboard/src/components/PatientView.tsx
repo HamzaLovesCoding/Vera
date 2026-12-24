@@ -22,6 +22,7 @@ import { fmtDateTime, weekStart } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { Insights, Reflection, Summary } from "@/lib/types";
 import { ToolkitCard, WhatHelped } from "./CopingCards";
+import { HealthCard } from "./HealthCard";
 import { VeraMark } from "./Logo";
 import { Button, Card, Notice, SyntheticBadge } from "./ui";
 
@@ -286,6 +287,8 @@ export function PatientView() {
           </ResponsiveContainer>
         </div>
       </Card>
+
+      <HealthCard days={summary.health} sharing={summary.patient.health_sharing_enabled} />
 
       <div className="grid lg:grid-cols-[3fr_2fr] gap-6">
         <Card title={C.beforeAfter} help={C.beforeAfterHelp}>

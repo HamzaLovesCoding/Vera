@@ -313,7 +313,7 @@ class ContactIn(BaseModel):
         elif re.fullmatch(r"1[2-9]\d{9}", v):
             v = "+" + v
         if not re.fullmatch(r"\+[1-9]\d{6,14}", v):
-            raise ValueError("Use the full number with country code, like +15551234567")
+            raise ValueError("Check this number. US numbers have 10 digits. Others start with + and the country code")
         return v
 
 
@@ -323,6 +323,8 @@ class SafetyContactsIn(BaseModel):
     contacts: List[ContactIn] = Field(min_length=1, max_length=MAX_ALERT_CONTACTS)
     message: str = Field(min_length=1, max_length=300)
     include_location: bool = True
+    # Off unless the person turned it on: their message and location then pass through this server.
+    auto_send: bool = False
 
     @field_validator("contacts")
     @classmethod
@@ -335,17 +337,14 @@ class SafetyContactsIn(BaseModel):
 class AlertIn(BaseModel):
     latitude: Optional[float] = Field(default=None, ge=-90, le=90)
     longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+    utc_offset_min: int = Field(default=0, ge=-840, le=840)
 
 
 class AlertOut(BaseModel):
-    """Result of the optional server-sent alert. When sent is false, the phone sends it itself."""
-
-    sent: bool
-    via: Literal["twilio", "none"]
-    reason: Optional[str] = None
-    sent_to: int = 0
-    # Numbers Twilio couldn't reach; the phone texts these itself.
-    unsent: List[str] = []
+    # Numbers the server couldn't text. The phone offers to text these itself.
+    unsent: List[str]
+    practice: bool = False
+    reason: Optional[Literal["off", "not_configured", "rate_limited", "send_failed"]] = None
 
 
 # ---- health ---------------------------------------------------------------
@@ -357,6 +356,8 @@ class HealthDayIn(BaseModel):
     resting_hr: Optional[float] = Field(default=None, ge=20, le=250)
     hrv_ms: Optional[float] = Field(default=None, ge=0, le=500)
     steps: Optional[int] = Field(default=None, ge=0, le=200_000)
+    # The phone's time zone that day, so entries can be matched to health days by the patient's calendar, not UTC's.
+    utc_offset_min: Optional[int] = Field(default=None, ge=-840, le=840)
 
 
 class HealthUploadIn(BaseModel):

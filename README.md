@@ -143,7 +143,7 @@ After the first build, you only need the JS server:
 npm start
 ```
 
-Sign in as `alex@demo.vera.test` / `vera-demo-patient` (or `jordan`, `sam`, `casey`).
+Sign in as `james@demo.vera.test` / `vera-demo-patient` (or `jordan`, `sam`, `casey`).
 
 Before committing app changes, run:
 
@@ -155,8 +155,8 @@ npm run typecheck && npm run check:copy && npm run check:extract
 
 | Who | Email | Password | Notes |
 |---|---|---|---|
-| Clinician | `clinician@demo.vera.test` | `vera-demo-clinician` | Has access to Alex, Jordan, Sam |
-| Alex | `alex@demo.vera.test` | `vera-demo-patient` | More episodes after short sleep |
+| Clinician | `clinician@demo.vera.test` | `vera-demo-clinician` | Has access to James, Jordan, Sam |
+| James | `james@demo.vera.test` | `vera-demo-patient` | More episodes after short sleep |
 | Jordan | `jordan@demo.vera.test` | `vera-demo-patient` | Misreading at work; busier last week |
 | Sam | `sam@demo.vera.test` | `vera-demo-patient` | Evening voices, improving |
 | Casey | `casey@demo.vera.test` | `vera-demo-patient` | Analysis/health off; not connected (use for the live invite demo) |
@@ -174,27 +174,26 @@ ML_BASE_URL=http://localhost:9000
 
 Build the service to [docs/ML_CONTRACT.md](docs/ML_CONTRACT.md). JSON Schemas are in `docs/ml_contract.schema.json`.
 
-## Optional services
-
-- **Twilio** (optional): by default a double tap texts your 1–3 trusted contacts from the phone's own Messages app. If you fill the three `TWILIO_*` values in `backend/.env` and turn on Settings → Trusted contacts → "Send without opening Messages", the server sends it instead, with no Send tap.
+## Real badge and updates
 
 **Updating from an earlier version?** The database schema changed (D25) and there are no migrations yet. Delete `backend/vera-dev.db` (or run `docker compose down -v`) and re-run the seed.
-- **Real badge:** see [docs/BADGE_BLE_SPEC.md](docs/BADGE_BLE_SPEC.md). In the app: Settings → Badge → Look for my badge.
+
+**Real badge:** see [docs/BADGE_BLE_SPEC.md](docs/BADGE_BLE_SPEC.md). In the app: Settings → Vera badge → Look for my badge.
 
 ## What has and hasn't been tested
 
 Tested:
-- Backend: 72 automated tests (API, at-rest and end-to-end encryption, the access/revoke/key-rotation flow, delete-all, 1–3 trusted contacts and alerts, quick-log ↔ check-in link, theme shifts, ML client, language rule).
+- Backend: 119 automated tests (API, at-rest and end-to-end encryption, the access/revoke/key-rotation flow, delete-all, 1–3 trusted contacts and texting them, quick-log ↔ check-in link, theme shifts, ML client, language rule).
 - The iOS app builds (Xcode 27.0, iOS 27 simulator) and runs: sign-in, journal decryption, check-in, grounding, quick log with mic capture, and saving an encrypted entry.
 - Cross-platform encryption: the dashboard decrypts entries made on the phone, and the phone and dashboard both decrypt entries made by the Python seed script.
 - The dashboard builds and renders every chart, flags and decrypted reflections against seeded data.
 
 **Not yet tested:**
 - Android: never built. The libsodium patch is iOS-only; the Android module may need the same fix.
-- HealthKit on a real device. The simulator has no health data.
+- HealthKit with real iPhone or Watch recordings. Made-up samples written into the simulator's Apple Health reached the server and the dashboard with the right numbers.
 - Bluetooth with real hardware (none exists yet).
-- Twilio with a real account (only tested with the HTTP call mocked).
 - The 988 call. It can't be placed from a simulator.
-- Sending the double-tap text. The simulator has no Messages app, so only the countdown, cancel and "can't send texts" paths were checked.
+- Sending a real double-tap text, from Vera's number or from the phone. The simulator has no Messages app, and there's no Twilio number yet. Practice mode (`SMS_PRACTICE=true`) runs the rest.
+- Badge presses with a real iPhone locked. With the simulator locked and a pretend badge, texts went out in practice mode and one tap cancelled both texts and calls. The simulator has no Bluetooth, so whether a real press wakes a locked iPhone every time is unknown.
 - Read-aloud with real earbuds (the simulator has none; it correctly stays silent).
 - Backend against Postgres. The tests use SQLite; run the app on Postgres before the demo.

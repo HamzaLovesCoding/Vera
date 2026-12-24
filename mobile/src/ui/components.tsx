@@ -16,11 +16,11 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { S } from '../copy/strings';
 import { VeraMark } from './Logo';
-import { colors, font, outline, radius, space, touch, type } from './theme';
+import { colors, font, outline, radius, shadow, space, touch, type } from './theme';
 
 /** One easing curve for every transition in the app. */
 const EASE = Easing.bezier(0.2, 0, 0, 1);
@@ -99,23 +99,29 @@ export function FadeIn({
 export function Screen({
   children,
   scroll = true,
+  inTab = false,
   style,
 }: {
   children: React.ReactNode;
   scroll?: boolean;
+  /** Above the tab bar, where iOS already leaves room for it at the end of the page. */
+  inTab?: boolean;
   style?: ViewStyle;
 }) {
+  const { bottom } = useSafeAreaInsets();
   const inner = (
     <FadeIn style={{ flexGrow: 1 }}>
       <View style={[styles.inner, style]}>{children}</View>
     </FadeIn>
   );
   return (
-    <SafeAreaView style={styles.screen} edges={['bottom', 'left', 'right']}>
+    // Scrolling pages run on under the home indicator instead of being cut off above it.
+    <SafeAreaView style={styles.screen} edges={scroll ? ['left', 'right'] : ['bottom', 'left', 'right']}>
       {/* "handled": one tap on a button works even while the keyboard is open. */}
       {scroll ? (
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          // Stretching a short page to the full height would put its last line under the tab bar.
+          contentContainerStyle={inTab ? undefined : [styles.scroll, { paddingBottom: bottom }]}
           keyboardShouldPersistTaps="handled"
           // The phone-number pad has no Done key; dragging the page dismisses it.
           keyboardDismissMode="on-drag"
@@ -160,12 +166,23 @@ export function Heading({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Quiet uppercase label for a group of rows or cards. */
+/** Quiet label above a group of rows. It names the group; the rows are what people read. */
 export function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <Text style={styles.sectionLabel} accessibilityRole="header">
       {children}
     </Text>
+  );
+}
+
+/** A labelled group with an optional explanation underneath, like a section of the iPhone's own Settings. */
+export function Section({ title, footer, children }: { title?: string; footer?: string; children: React.ReactNode }) {
+  return (
+    <View style={styles.section}>
+      {title ? <SectionLabel>{title}</SectionLabel> : null}
+      {children}
+      {footer ? <Text style={styles.sectionFooter}>{footer}</Text> : null}
+    </View>
   );
 }
 
@@ -243,7 +260,8 @@ export function Button({
   sub?: string;
   big?: boolean;
   icon?: IconName;
-  trailingIcon?: IconName;
+  /** Big buttons show an arrow unless this is null, for the ones that don't lead anywhere. */
+  trailingIcon?: IconName | null;
   accessibilityHint?: string;
 }) {
   const v = variants[variant];
@@ -276,7 +294,7 @@ export function Button({
             <Text style={[styles.buttonText, styles.buttonTextBig, { color: v.fg, textAlign: 'left' }]}>{label}</Text>
             {sub ? <Text style={[styles.buttonSub, { color: v.fg, textAlign: 'left' }]}>{sub}</Text> : null}
           </View>
-          <Icon name={trailingIcon ?? 'arrow-forward'} size={22} color={v.fg} />
+          {trailingIcon === null ? null : <Icon name={trailingIcon ?? 'arrow-forward'} size={22} color={v.fg} />}
         </View>
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
@@ -369,7 +387,7 @@ export function Field(props: TextInputProps & { label: string; hint?: string }) 
         style={[
           styles.input,
           focused && { borderColor: colors.primary },
-          rest.multiline && { minHeight: 160, textAlignVertical: 'top', paddingTop: space.md, borderRadius: radius.lg },
+          rest.multiline && { minHeight: 120, textAlignVertical: 'top', paddingTop: space.md },
           style,
         ]}
         {...rest}
@@ -386,6 +404,7 @@ export function ToggleRow({
   onChange,
   disabled,
   icon,
+  grouped,
 }: {
   label: string;
   detail?: string;
@@ -393,9 +412,11 @@ export function ToggleRow({
   onChange: (v: boolean) => void;
   disabled?: boolean;
   icon?: IconName;
+  /** Inside a ListGroup, where it lines up with the ListRows around it. */
+  grouped?: boolean;
 }) {
   return (
-    <View style={styles.toggleRow}>
+    <View style={grouped ? styles.listRow : styles.toggleRow}>
       {icon ? <IconTile name={icon} /> : null}
       <View style={{ flex: 1, gap: 3 }}>
         <Text style={styles.rowTitle}>{label}</Text>
@@ -408,6 +429,7 @@ export function ToggleRow({
         disabled={disabled}
         trackColor={{ true: colors.sageStrong, false: colors.bgDeep }}
         ios_backgroundColor={colors.bgDeep}
+        style={{ alignSelf: 'center' }} // React Native pins switches to the top of a row by default
       />
     </View>
   );
@@ -445,6 +467,36 @@ export function Choice({
   );
 }
 
+/** Switches between views of one screen. Only one is ever shown, so each can stay simple. */
+export function Tabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <View style={styles.tabs} accessibilityRole="tablist">
+      {tabs.map((t) => {
+        const selected = t.value === value;
+        return (
+          <Pressable
+            key={t.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected }}
+            onPress={() => onChange(t.value)}
+            style={[styles.tab, selected && styles.tabSelected]}
+          >
+            <Text style={[styles.tabText, selected && { color: colors.text }]}>{t.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 // Calm ramp along the logo's colours, sage (low) through blue to plum (high); never red.
 // Dark enough that the white number on each dot passes AA.
 const DISTRESS_DOT = ['#3F7D6B', '#3E7591', '#4A5E9A', '#6450A6', '#7A4A92'];
@@ -452,14 +504,14 @@ const DISTRESS_DOT = ['#3F7D6B', '#3E7591', '#4A5E9A', '#6450A6', '#7A4A92'];
 export function DistressScale({ value, onChange }: { value: number | null; onChange: (n: number) => void }) {
   return (
     <View style={{ gap: space.sm }} accessibilityRole="radiogroup">
-      {S.distress.scale.map((label, i) => {
+      {S.distress.short.map((label, i) => {
         const n = i + 1;
         const selected = value === n;
         return (
           <Tappable
             key={n}
             accessibilityRole="radio"
-            accessibilityLabel={label}
+            accessibilityLabel={S.distress.scale[i]}
             accessibilityState={{ selected }}
             onPress={() => onChange(n)}
             style={[styles.scaleRow, selected ? styles.scaleRowSelected : {}]}
@@ -495,10 +547,11 @@ export function DistressDots({ value }: { value: number }) {
   );
 }
 
-export function SyntheticBanner() {
+/** The demo-data label. Always the last thing on a page, so it's there without competing with the content. */
+export function SyntheticNote() {
   return (
     <View style={styles.synthetic} accessibilityRole="text">
-      <Icon name="flask-outline" size={16} color={colors.muted} />
+      <Icon name="flask-outline" size={14} color={colors.muted} />
       <Text style={styles.syntheticText}>{S.synthetic}</Text>
     </View>
   );
@@ -509,13 +562,13 @@ export function Row({ children, style }: { children: React.ReactNode; style?: Vi
 }
 
 /** A white rounded group of ListRows, iOS-settings style but softer. */
-export function ListGroup({ children }: { children: React.ReactNode }) {
+export function ListGroup({ children, plain }: { children: React.ReactNode; /** Rows without icons. */ plain?: boolean }) {
   const items = React.Children.toArray(children).filter(Boolean);
   return (
     <View style={[styles.group, outline]}>
       {items.map((c, i) => (
         <View key={i}>
-          {i > 0 ? <View style={styles.divider} /> : null}
+          {i > 0 ? <View style={[styles.divider, plain && { marginLeft: space.md }]} /> : null}
           {c}
         </View>
       ))}
@@ -528,22 +581,31 @@ export function ListRow({
   tone = 'primarySoft',
   title,
   subtitle,
+  detail,
+  strong,
   onPress,
   right,
+  accessibilityLabel,
 }: {
   icon?: IconName;
   tone?: Tone;
   title: string;
   subtitle?: string;
+  /** A second, quieter line under the subtitle. */
+  detail?: string;
+  /** A bold title, for lists where the names are the content. */
+  strong?: boolean;
   onPress?: () => void;
   right?: React.ReactNode;
+  accessibilityLabel?: string;
 }) {
   const body = (
     <View style={styles.listRow}>
       {icon ? <IconTile name={icon} /> : null}
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={styles.rowTitle}>{title}</Text>
+        <Text style={[styles.rowTitle, strong && { fontFamily: font.bold }]}>{title}</Text>
         {subtitle ? <Text style={styles.hint}>{subtitle}</Text> : null}
+        {detail ? <Text style={styles.rowDetail}>{detail}</Text> : null}
       </View>
       {right ?? (onPress ? <Icon name="chevron-forward" size={18} color={colors.faint} /> : null)}
     </View>
@@ -552,7 +614,7 @@ export function ListRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
+      accessibilityLabel={accessibilityLabel ?? [title, subtitle, detail].filter(Boolean).join('. ')}
       onPress={onPress}
       style={({ pressed }) => [pressed && { backgroundColor: colors.surfaceAlt }]}
     >
@@ -594,12 +656,14 @@ export const styles = StyleSheet.create({
     letterSpacing: -0.6,
   },
   heading: { fontFamily: font.bold, fontSize: type.large, color: colors.text, marginTop: space.xs, letterSpacing: -0.2 },
-  sectionLabel: {
-    fontFamily: font.bold,
-    fontSize: type.large - 1,
-    color: colors.text,
-    letterSpacing: -0.2,
-    marginTop: space.lg,
+  section: { gap: space.sm, marginTop: space.sm },
+  sectionLabel: { fontFamily: font.semibold, fontSize: type.small, color: colors.muted, marginLeft: space.md },
+  sectionFooter: {
+    fontFamily: font.medium,
+    fontSize: type.tiny,
+    color: colors.muted,
+    lineHeight: type.tiny * 1.45,
+    marginHorizontal: space.md,
   },
   cardTitle: { fontFamily: font.bold, fontSize: type.body + 1, color: colors.text, flex: 1 },
   body: { fontFamily: font.medium, fontSize: type.body, color: colors.text, lineHeight: type.body * 1.45 },
@@ -607,6 +671,7 @@ export const styles = StyleSheet.create({
   label: { fontFamily: font.semibold, fontSize: type.small, color: colors.muted },
   hint: { fontFamily: font.medium, fontSize: type.small, color: colors.muted, lineHeight: type.small * 1.4 },
   rowTitle: { fontFamily: font.semibold, fontSize: type.body, color: colors.text },
+  rowDetail: { fontFamily: font.medium, fontSize: type.tiny, color: colors.muted, lineHeight: type.tiny * 1.4 },
   button: {
     minHeight: touch,
     borderRadius: radius.pill,
@@ -649,15 +714,19 @@ export const styles = StyleSheet.create({
     minHeight: touch,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.pill,
+    borderRadius: radius.md,
     backgroundColor: colors.surface,
-    paddingHorizontal: space.lg,
+    paddingHorizontal: space.md,
     paddingVertical: space.sm,
     fontFamily: font.medium,
     fontSize: type.body,
     color: colors.text,
   },
   toggleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.xs },
+  tabs: { flexDirection: 'row', backgroundColor: colors.bgDeep, borderRadius: radius.md, padding: 4 },
+  tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
+  tabSelected: { backgroundColor: colors.surface, ...shadow },
+  tabText: { fontFamily: font.semibold, fontSize: type.small, color: colors.muted },
   choiceWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   choice: {
     minHeight: 48,
@@ -686,17 +755,14 @@ export const styles = StyleSheet.create({
   scaleNum: { fontFamily: font.bold, fontSize: type.body + 1, color: colors.onPrimary },
   scaleLabel: { fontFamily: font.semibold, fontSize: type.body, color: colors.text, flex: 1 },
   synthetic: {
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 8,
-    paddingHorizontal: space.md,
+    marginTop: 'auto',
+    paddingTop: space.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  syntheticText: { color: colors.muted, fontSize: type.small - 1, fontFamily: font.semibold, textAlign: 'center' },
+  syntheticText: { color: colors.muted, fontSize: type.tiny, fontFamily: font.medium, textAlign: 'center' },
   group: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden' },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 72 },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, minHeight: 64, paddingVertical: space.sm + 4 },

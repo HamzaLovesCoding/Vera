@@ -22,13 +22,11 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { File } from 'expo-file-system';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { api } from '../api/client';
 import type {
   AnalyzeOut,
-  AudioResult,
-  ContextResult,
   CopingRating,
   CopingStrategy,
   CopingSuggestion,
@@ -39,27 +37,22 @@ import { isNoisy, startCapture, stopCapture } from '../capture/audioBuffer';
 import { S } from '../copy/strings';
 import { b64Standard } from '../crypto/e2e';
 import { encryptForSave } from '../crypto/keys';
-import { HapticPattern, vibrate } from '../feedback/haptics';
+import { vibrate } from '../feedback/haptics';
 import { type SpeakResult, speakIfEnabled, stopSpeaking } from '../feedback/speech';
 import { usePrefs } from '../store/prefs';
 import { Breathing, DEFAULT_BREATHING } from '../ui/Breathing';
-import { Body, Button, Card, Choice, DistressScale, Pill, Screen, Mark, Spinner, styles, Title, ToggleRow } from '../ui/components';
+import { Body, Button, Card, Choice, DistressScale, Pill, Screen, Mark, Spinner, Title, ToggleRow } from '../ui/components';
 import { CopingCard } from '../ui/CopingCard';
 import { Grounding } from '../ui/Grounding';
 import { VeraMark } from '../ui/Logo';
-import { font, space } from '../ui/theme';
+import { AudioResults, type AudioState, hapticFor, LOW_CONFIDENCE, spokenSummary } from '../ui/SoundResult';
+import { space } from '../ui/theme';
 
-const LOW_CONFIDENCE = 0.5;
 // 1x1 grey JPEG, only sent when "placeholder photo" is on in Demo tools (simulators have no camera).
 const PLACEHOLDER_JPEG =
   '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
 
 type Phase = 'before' | 'photo' | 'results' | 'breathing' | 'idea' | 'grounding' | 'idea_breathing' | 'helped' | 'after' | 'done' | 'saveFailed';
-type AudioState =
-  | { kind: 'listening'; secondsLeft: number }
-  | { kind: 'checking' }
-  | { kind: 'done'; audio: AudioResult | null; context: ContextResult | null; unavailable: string[]; noisy: boolean | null }
-  | { kind: 'no_mic' };
 type VisionState = { kind: 'none' } | { kind: 'checking' } | { kind: 'done'; vision: VisionResult | null };
 /** s is null when the coach is unreachable; s.strategy is null when nothing approved fits right now. */
 type CopingState = { kind: 'waiting' } | { kind: 'done'; s: CopingSuggestion | null; hour: number };
@@ -392,7 +385,7 @@ export default function CheckIn() {
           <VeraMark size={168} animated />
         </View>
         <Title center>{phase === 'done' ? S.checkin.saved : S.checkin.saveUnconfirmed}</Title>
-        <Button label={S.done} onPress={() => router.replace('/home')} />
+        <Button label={S.done} onPress={() => router.dismissTo('/home')} />
       </Screen>
     );
   }
@@ -402,11 +395,9 @@ export default function CheckIn() {
     <Screen>
       <Mark />
         <Title center>{S.checkin.resultsTitle}</Title>
-      <AudioResults state={audio} />
-      {fromBadge.sound ? <Body muted>{S.badge.soundFromBadge}</Body> : null}
+      <AudioResults state={audio} fromBadge={fromBadge.sound} />
       {spoken === 'no_earbuds' ? <Body muted>{S.checkin.notReadAloud}</Body> : null}
-      <VisionResults state={vision} />
-      {fromBadge.photo ? <Body muted>{S.badge.photoFromBadge}</Body> : null}
+      <VisionResults state={vision} fromBadge={fromBadge.photo} />
       <View style={{ gap: space.sm, marginTop: space.sm }}>
         <Button label={S.next} onPress={leaveResults} />
         <Button variant="quiet" label={S.checkin.toEnd} onPress={() => setPhase('after')} />
@@ -493,87 +484,8 @@ function PhotoStep({
   );
 }
 
-function AudioResults({ state }: { state: AudioState }) {
-  if (state.kind === 'listening' || state.kind === 'checking') {
-    return (
-      <Card icon="ear-outline" title={S.checkin.audioHeading}>
-        {state.kind === 'listening' ? <Body>{S.checkin.listeningNow(state.secondsLeft)}</Body> : <Spinner label={S.checkin.checking} />}
-      </Card>
-    );
-  }
-  if (state.kind === 'no_mic') {
-    return (
-      <Card tone="sand" icon="ear-outline" title={S.checkin.audioHeading}>
-        <Body>{S.checkin.micUnavailable}</Body>
-      </Card>
-    );
-  }
-  const { audio, context, unavailable } = state;
-  if (!audio) {
-    return (
-      <Card tone="sand" icon="ear-outline" title={S.checkin.audioHeading}>
-        <Body>{S.checkin.audioUnavailable}</Body>
-      </Card>
-    );
-  }
-  if (!audio.speech_detected) {
-    return (
-      <Card tone="sage" icon="ear-outline" title={S.checkin.audioHeading}>
-        <Body>{S.checkin.noSpeech}</Body>
-      </Card>
-    );
-  }
-  const unsure = audio.confidence < LOW_CONFIDENCE || audio.source_label === 'unknown';
-  return (
-    <>
-      <Card tone={unsure ? 'sand' : 'surface'} icon="ear-outline" title={S.checkin.audioHeading}>
-        <Body>{audio.own_voice ? S.checkin.ownVoice : S.checkin.speech}</Body>
-        {!audio.own_voice ? (
-          <Body>
-            <Text style={{ fontFamily: font.bold }}>{S.checkin.likelySource}: </Text>
-            {S.sources[audio.source_label] ?? S.sources.unknown}
-          </Body>
-        ) : null}
-        {unsure ? <Body muted>{S.checkin.audioUnsure}</Body> : null}
-        <Body muted>{S.checkin.exactWords}</Body>
-        <Text style={styles.quote} accessibilityLabel={`${S.checkin.exactWords}: ${audio.transcript}`}>
-          “{audio.transcript}”
-        </Text>
-      </Card>
-      {!audio.own_voice ? <ContextResults context={context} unavailable={unavailable.includes('context')} /> : null}
-    </>
-  );
-}
-
-function ContextResults({ context, unavailable }: { context: ContextResult | null; unavailable: boolean }) {
-  if (!context) {
-    return unavailable ? (
-      <Card tone="sand">
-        <Body>{S.checkin.contextUnavailable}</Body>
-      </Card>
-    ) : null;
-  }
-  const threatLine =
-    context.threat === 'none' ? S.checkin.threatNone : context.threat === 'unclear' ? S.checkin.threatUnclear : S.checkin.threatPossible;
-  const directed =
-    context.directed_at_user === 'yes' ? S.checkin.directedYes : context.directed_at_user === 'no' ? S.checkin.directedNo : S.checkin.directedUnclear;
-  return (
-    <Card tone={context.threat === 'none' ? 'sage' : 'sand'} icon="chatbubble-ellipses-outline" title={S.checkin.contextHeading}>
-      <Body>{context.neutral_reading}</Body>
-      <Body muted>{directed}</Body>
-      <Body style={{ fontFamily: font.semibold }}>{threatLine}</Body>
-      {context.threat === 'possible' ? <Body muted>{S.checkin.possibleSupport}</Body> : null}
-    </Card>
-  );
-}
-
-function VisionResults({ state }: { state: VisionState }) {
-  if (state.kind === 'none')
-    return (
-      <Card icon="eye-outline" title={S.checkin.visionHeading}>
-        <Body muted>{S.checkin.noPhoto}</Body>
-      </Card>
-    );
+function VisionResults({ state, fromBadge }: { state: VisionState; fromBadge: boolean }) {
+  if (state.kind === 'none') return null;
   if (state.kind === 'checking')
     return (
       <Card icon="eye-outline" title={S.checkin.visionHeading}>
@@ -600,6 +512,7 @@ function VisionResults({ state }: { state: VisionState }) {
       {v.objects.length ? (
         <Body muted>{`${S.checkin.visionSeen}: ${v.objects.map((o) => o.label).join(', ')}`}</Body>
       ) : null}
+      {fromBadge ? <Body muted>{S.badge.photoFromBadge}</Body> : null}
     </Card>
   );
 }
@@ -621,19 +534,4 @@ function copingContext(
   const people_nearby =
     personSeen || a?.source_label === 'person_nearby' ? true : visionSure && personSeen === false ? false : null;
   return { people_nearby, others_talking, noisy: audio.kind === 'done' ? audio.noisy : null };
-}
-
-function hapticFor(a: AudioResult | null, c: ContextResult | null): HapticPattern {
-  if (!a) return 'unclear';
-  if (!a.speech_detected) return 'quiet';
-  if (a.confidence < LOW_CONFIDENCE || a.source_label === 'unknown' || c?.threat === 'unclear') return 'unclear';
-  return 'identified';
-}
-
-function spokenSummary(a: AudioResult | null, c: ContextResult | null): string {
-  if (!a) return S.checkin.audioUnavailable;
-  if (!a.speech_detected) return S.checkin.noSpeech;
-  if (a.own_voice) return S.checkin.ownVoice;
-  const src = S.sources[a.source_label] ?? S.sources.unknown;
-  return `${S.checkin.speech} ${S.checkin.likelySource}: ${src}. ${c?.neutral_reading ?? ''}`;
 }

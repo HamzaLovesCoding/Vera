@@ -9,3 +9,6 @@ export function weekStart(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
 }
+
+/** "2026-12-19" as a local date. Parsing it directly means UTC midnight, which is the day before in the US. */
+export const dayDate = (day: string) => new Date(`${day}T12:00:00`);

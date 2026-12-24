@@ -5,11 +5,9 @@ export type Prefs = {
   listeningEnabled: boolean;
   earbuds: boolean;
   showSimulator: boolean;
-  /** Double tap sends through Vera's server (Twilio) instead of the phone's Messages app. */
-  alertViaServer: boolean;
   /** Which side of the header the 988 button sits on. Comparing both is a design choice still open. */
   crisisButtonSide: 'left' | 'right';
-  /** The badge takes one photo when pressed (needs a badge with a camera). Off until the user turns it on. */
+  /** The badge takes one photo when pressed (needs a badge with a camera). On until the user turns it off. */
   badgePhoto: boolean;
   // Demo tools: only affect the mock ML (USE_MOCK_ML=true on the server).
   mockAudio: string | null;
@@ -28,9 +26,8 @@ const DEFAULTS: Prefs = {
   listeningEnabled: false,
   earbuds: false,
   showSimulator: true,
-  alertViaServer: false,
   crisisButtonSide: 'right',
-  badgePhoto: false,
+  badgePhoto: true,
   mockAudio: null,
   mockVision: null,
   mockReflection: null,

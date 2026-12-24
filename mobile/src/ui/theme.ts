@@ -58,8 +58,8 @@ export const colors = {
 
 // Loaded in app/_layout.tsx. Use these instead of fontWeight: with a custom
 // font, each weight is its own font file.
-// Fraunces is the serif voice of the wordmark: titles and the brand name only.
-// Everything people read at length stays in Urbanist.
+// Fraunces is the serif voice of the wordmark: the brand name only.
+// Everything else, titles included, is Urbanist.
 export const font = {
   regular: 'Urbanist_400Regular',
   medium: 'Urbanist_500Medium',

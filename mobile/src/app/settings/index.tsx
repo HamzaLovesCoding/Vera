@@ -4,11 +4,14 @@ import { Alert } from 'react-native';
 
 import { api } from '../../api/client';
 import type { User } from '../../api/types';
+import { BadgeRow } from '../../badge/BadgeRow';
+import { forgetBadge } from '../../badge/ble';
 import { S } from '../../copy/strings';
 import { usePrefs } from '../../store/prefs';
+import { forgetMeds, pauseReminders, useMeds } from '../../store/meds';
 import { useSession } from '../../store/session';
-import { Body, Button, Card, ListGroup, ListRow, Screen, SectionLabel, ToggleRow } from '../../ui/components';
-import { space } from '../../ui/theme';
+import { Body, ListGroup, ListRow, Screen, Section, ToggleRow } from '../../ui/components';
+import { type } from '../../ui/theme';
 
 export default function Settings() {
   const user = useSession((s) => s.user);
@@ -50,6 +53,7 @@ export default function Settings() {
                   Alert.alert(S.networkError);
                   return;
                 }
+                await Promise.all([forgetBadge(), forgetMeds(user!.id).catch(() => {})]);
                 await signOut(); // wipes token, keys and journal key from the Keychain
                 Alert.alert(S.settings.deleted);
                 router.replace('/welcome');
@@ -60,73 +64,91 @@ export default function Settings() {
     ]);
   }
 
+  async function leave() {
+    await signOut();
+    router.replace('/welcome');
+  }
+
+  /** Reminders stop here on purpose, and people should know. When a sign-in simply runs out, they carry on. */
+  function confirmSignOut() {
+    const { meds, permission } = useMeds.getState();
+    if (permission !== 'granted' || !meds.some((m) => m.remind)) return void leave();
+    Alert.alert(S.meds.signOutTitle, S.meds.signOutBody, [
+      { text: S.cancel, style: 'cancel' },
+      { text: S.settings.signOut, onPress: () => void pauseReminders().catch(() => {}).then(leave) },
+    ]);
+  }
+
   return (
     <Screen>
-      <SectionLabel>{S.settings.people}</SectionLabel>
-      <ListGroup>
-        <ListRow icon="people-outline" tone="sand" title={S.settings.contact} onPress={() => router.push('/settings/contact')} />
-        <ListRow icon="medkit-outline" tone="sage" title={S.settings.clinicians} onPress={() => router.push('/settings/clinicians')} />
-        <ListRow icon="eye-outline" tone="lavender" title={S.settings.audit} onPress={() => router.push('/settings/audit')} />
-      </ListGroup>
+      <Section title={S.settings.people}>
+        <ListGroup>
+          <ListRow
+            icon="people-outline"
+            title={S.settings.contact}
+            subtitle={S.settings.contactSub}
+            onPress={() => router.push('/settings/contact')}
+          />
+          <ListRow
+            icon="medkit-outline"
+            title={S.settings.clinicians}
+            subtitle={S.settings.cliniciansSub}
+            onPress={() => router.push('/settings/clinicians')}
+          />
+          <ListRow icon="eye-outline" title={S.settings.audit} subtitle={S.settings.auditSub} onPress={() => router.push('/settings/audit')} />
+        </ListGroup>
+      </Section>
 
-      <SectionLabel>{S.settings.devices}</SectionLabel>
-      <ListGroup>
-        <ListRow icon="heart-outline" title={S.settings.health} onPress={() => router.push('/settings/health')} />
-        <ListRow icon="radio-button-on-outline" title={S.settings.badge} onPress={() => router.push('/settings/badge')} />
-        <ListRow icon="mic-outline" title={S.settings.voice} onPress={() => router.push('/settings/voice')} />
-        <ListRow
-          icon="phone-portrait-outline"
-          title={S.settings.transcription}
-          onPress={() => router.push('/settings/transcription')}
-        />
-      </ListGroup>
+      <Section title={S.settings.devices}>
+        <ListGroup>
+          <BadgeRow />
+          <ListRow icon="mic-outline" title={S.settings.voice} subtitle={S.settings.voiceSub} onPress={() => router.push('/settings/voice')} />
+          <ListRow
+            icon="document-text-outline"
+            title={S.settings.transcription}
+            subtitle={S.settings.transcriptionSub}
+            onPress={() => router.push('/settings/transcription')}
+          />
+          <ToggleRow
+            grouped
+            icon="headset-outline"
+            label={S.settings.earbuds}
+            detail={S.settings.earbudsDetail}
+            value={prefs.earbuds}
+            onChange={(v) => prefs.update({ earbuds: v })}
+          />
+        </ListGroup>
+      </Section>
 
-      <SectionLabel>{S.settings.privacy}</SectionLabel>
-      <Card>
-        <ToggleRow
-          icon="analytics-outline"
-          label={S.settings.analysis}
-          detail={S.settings.analysisDetail}
-          value={user.analysis_enabled}
-          onChange={setAnalysis}
-          disabled={updatingAnalysis}
-        />
-      </Card>
-      <Card>
-        <ToggleRow
-          icon="headset-outline"
-          label={S.settings.earbuds}
-          detail={S.settings.earbudsDetail}
-          value={prefs.earbuds}
-          onChange={(v) => prefs.update({ earbuds: v })}
-        />
-      </Card>
+      <Section title={S.settings.patterns} footer={S.settings.analysisDetail}>
+        <ListGroup>
+          <ListRow icon="heart-outline" title={S.settings.health} subtitle={S.settings.healthSub} onPress={() => router.push('/settings/health')} />
+          <ToggleRow
+            grouped
+            icon="analytics-outline"
+            label={S.settings.analysis}
+            detail={S.settings.analysisSub}
+            value={user.analysis_enabled}
+            onChange={setAnalysis}
+            disabled={updatingAnalysis}
+          />
+        </ListGroup>
+      </Section>
 
-      <Card tone="primarySoft" icon="pulse-outline" title={S.settings.vibration}>
-        {S.settings.vibrationGuide.map((l) => (
-          <Body key={l}>{`•  ${l}`}</Body>
-        ))}
-      </Card>
+      <Section title={S.settings.account}>
+        <ListGroup>
+          <ListRow icon="person-circle-outline" title={user.display_name} subtitle={user.email} />
+          <ListRow icon="construct-outline" title={S.settings.demo} onPress={() => router.push('/settings/demo')} />
+          <ListRow
+            icon="log-out-outline"
+            title={S.settings.signOut}
+            onPress={confirmSignOut}
+          />
+          <ListRow icon="trash-outline" title={S.settings.deleteAll} subtitle={S.settings.deleteAllSub} onPress={confirmDelete} />
+        </ListGroup>
+      </Section>
 
-      <SectionLabel>{S.settings.account}</SectionLabel>
-      <ListGroup>
-        <ListRow icon="person-circle-outline" title={user.email} />
-        <ListRow icon="construct-outline" title={S.settings.demo} onPress={() => router.push('/settings/demo')} />
-        <ListRow
-          icon="log-out-outline"
-          title={S.settings.signOut}
-          onPress={async () => {
-            await signOut();
-            router.replace('/welcome');
-          }}
-        />
-      </ListGroup>
-
-      <Card tone="sand">
-        <Body>{S.settings.deleteAllDetail}</Body>
-        <Button variant="secondary" icon="trash-outline" label={S.settings.deleteAll} onPress={confirmDelete} />
-      </Card>
-      <Body muted center style={{ marginTop: space.sm }}>
+      <Body muted center style={{ fontSize: type.tiny }}>
         {S.settings.privacyNote}
       </Body>
     </Screen>

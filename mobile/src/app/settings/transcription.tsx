@@ -20,7 +20,7 @@ export default function TranscriptionSettings() {
 
   return (
     <Screen>
-      <Body>{S.transcription.body}</Body>
+      <Body muted>{S.transcription.body}</Body>
       <Card>
         {status === 'checking' ? <Spinner /> : null}
         {status === 'downloading' ? <Spinner label={S.transcription.downloading(Math.round(progress * 100))} /> : null}

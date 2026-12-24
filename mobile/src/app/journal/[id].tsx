@@ -1,12 +1,32 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Alert, Text, View } from 'react-native';
 
 import { api } from '../../api/client';
 import type { CheckIn, Entry, EntryFields, JournalType } from '../../api/types';
 import { S } from '../../copy/strings';
 import { decryptMine, encryptForSave } from '../../crypto/keys';
-import { Body, Button, Card, Choice, DistressScale, ErrorText, Field, Heading, Screen, Spinner, SyntheticBanner } from '../../ui/components';
+import { capital, heard } from '../../journal/display';
+import {
+  Body,
+  Button,
+  Card,
+  Choice,
+  DistressScale,
+  ErrorText,
+  Field,
+  ListGroup,
+  ListRow,
+  Screen,
+  Section,
+  Spinner,
+  styles,
+  SyntheticNote,
+  Title,
+} from '../../ui/components';
+import { dayLabel, timeLabel } from '../../ui/dates';
+import { goBack } from '../../ui/nav';
+import { space } from '../../ui/theme';
 
 export default function EditEntry() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -46,7 +66,7 @@ function EntryEditor({ id }: { id: string }) {
         fields: { ...fields, extracted_by: fields.extracted_by === 'ml' ? 'ml_edited' : fields.extracted_by },
         ...(text !== null ? { text: encryptForSave(text, 'entry') } : {}),
       });
-      router.back();
+      goBack();
     } catch {
       setError(S.networkError);
     } finally {
@@ -65,7 +85,7 @@ function EntryEditor({ id }: { id: string }) {
           setBusy(true);
           try {
             await api.del(`/journal/entries/${id}`);
-            router.back();
+            goBack();
           } catch {
             setError(S.networkError);
           } finally {
@@ -87,54 +107,79 @@ function EntryEditor({ id }: { id: string }) {
             setReload((n) => n + 1);
           }}
         />
-        <Button variant="quiet" label={S.done} onPress={() => router.back()} />
+        <Button variant="quiet" label={S.done} onPress={goBack} />
       </Screen>
     );
   if (!entry || !fields) return <Screen><Spinner /></Screen>;
 
+  const at = new Date(entry.occurred_at);
   return (
     <Screen>
-      {entry.is_synthetic ? <SyntheticBanner /> : null}
-      {entry.latest_checkin ? <LatestCheckin c={entry.latest_checkin} /> : null}
+      <View style={{ gap: space.xs }}>
+        <Title>{capital(fields.theme)}</Title>
+        <Body muted>{`${dayLabel(at)}, ${timeLabel(at)}`}</Body>
+      </View>
       {text === null ? (
         <Body muted>{S.journal.locked}</Body>
       ) : (
         <Field label={S.quicklog.textLabel} value={text} onChangeText={setText} multiline />
       )}
-      <Heading>{S.quicklog.typeLabel}</Heading>
-      <Choice
-        value={fields.type}
-        onChange={(v) => setFields({ ...fields, type: v as JournalType })}
-        options={Object.entries(S.types).map(([value, label]) => ({ value, label }))}
-      />
-      <Field label={S.quicklog.themeLabel} value={fields.theme} onChangeText={(theme) => setFields({ ...fields, theme })} />
-      <Heading>{S.quicklog.whereTitle}</Heading>
-      <Choice
-        value={fields.perceived_location ?? null}
-        onChange={(v) => setFields({ ...fields, perceived_location: v as EntryFields['perceived_location'] })}
-        options={Object.entries(S.quicklog.where).map(([value, label]) => ({ value, label }))}
-      />
-      <Heading>{S.journal.distress(fields.distress)}</Heading>
-      <DistressScale value={fields.distress} onChange={(n) => setFields({ ...fields, distress: n })} />
+
+      <Section title={S.journal.details}>
+        <Card style={{ gap: space.lg }}>
+          <Detail label={S.quicklog.typeLabel}>
+            <Choice
+              value={fields.type}
+              onChange={(v) => setFields({ ...fields, type: v as JournalType })}
+              options={Object.entries(S.types).map(([value, label]) => ({ value, label }))}
+            />
+          </Detail>
+          <Field label={S.quicklog.themeLabel} value={fields.theme} onChangeText={(theme) => setFields({ ...fields, theme })} />
+          <Detail label={S.quicklog.whereTitle}>
+            <Choice
+              value={fields.perceived_location ?? null}
+              onChange={(v) => setFields({ ...fields, perceived_location: v as EntryFields['perceived_location'] })}
+              options={Object.entries(S.quicklog.where).map(([value, label]) => ({ value, label }))}
+            />
+          </Detail>
+        </Card>
+      </Section>
+
+      <Section title={S.journal.distress(fields.distress)}>
+        <DistressScale value={fields.distress} onChange={(n) => setFields({ ...fields, distress: n })} />
+      </Section>
+
+      {entry.latest_checkin ? <LatestCheckin c={entry.latest_checkin} /> : null}
+
       {error ? <ErrorText>{error}</ErrorText> : null}
-      <Button label={S.save} onPress={save} busy={busy} />
-      <Button variant="quiet" label={S.delete} disabled={busy} onPress={remove} />
+      <View style={{ gap: space.sm, marginTop: space.sm }}>
+        <Button label={S.save} onPress={save} busy={busy} />
+        <Button variant="quiet" label={S.delete} disabled={busy} onPress={remove} />
+      </View>
+      {entry.is_synthetic ? <SyntheticNote /> : null}
     </Screen>
   );
 }
 
-function LatestCheckin({ c }: { c: CheckIn }) {
-  const time = new Date(c.created_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Card tone="sage">
-      <Heading>{S.journal.latestCheckin}</Heading>
-      <Body muted>{S.journal.latestCheckinAt(time)}</Body>
-      <Body>
-        {c.speech_detected
-          ? S.journal.speechFrom(S.sources[c.source_label ?? 'unknown'] ?? S.sources.unknown)
-          : S.journal.speechNone}
-      </Body>
-      <Body muted>{S.journal.distressChange(c.distress_before, c.distress_after)}</Body>
-    </Card>
+    <View style={{ gap: space.sm }}>
+      <Text style={styles.label}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
+function LatestCheckin({ c }: { c: CheckIn }) {
+  return (
+    <Section title={S.journal.latestCheckin}>
+      <ListGroup>
+        <ListRow
+          icon="scan-outline"
+          title={heard(c)}
+          subtitle={`${timeLabel(new Date(c.created_at))} · ${S.journal.distressChange(c.distress_before, c.distress_after)}`}
+        />
+      </ListGroup>
+    </Section>
   );
 }

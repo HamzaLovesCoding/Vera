@@ -130,7 +130,7 @@ class HealthDaily(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     patient_id: Mapped[str] = _patient_fk()
     day: Mapped[date] = mapped_column(Date)
-    # {sleep_hours, resting_hr, hrv_ms, steps}, any may be null
+    # {sleep_hours, resting_hr, hrv_ms, steps, utc_offset_min}, any may be null
     metrics: Mapped[dict] = mapped_column(EncryptedJSON)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
 

@@ -16,7 +16,7 @@ For whoever builds Vera's ML models and badge hardware, and for the coding agent
 | **ML** | **Real service** in the ML team's repo (`ml_service.py`): all 10 endpoints in [ML_CONTRACT.md](ML_CONTRACT.md). `backend/ml_mocks.py` still covers every UI state for demos |
 | **Badge hardware** | **Code written, not yet run on hardware.** Pi Zero 2 W: `badge/vera_ble.py` (Bluetooth) and `badge/badge_server.py` (camera, mic, motor) in the ML team's repo, with a laptop stand-in (`BADGE_FAKE=1`) |
 | Audio source | The badge's mic when one is connected, else the phone's rolling 15-second in-memory buffer |
-| Image source | The badge's camera if the person turned it on, else the phone's camera (one photo per check-in, optional) |
+| Image source | The badge's camera unless the person turned it off, else the phone's camera (one photo per check-in, optional) |
 
 ## 2. How the pieces connect
 
@@ -28,10 +28,11 @@ For whoever builds Vera's ML models and badge hardware, and for the coding agent
                                 the on-screen simulator)
                               → badge/actions.ts routes it:
                                 single → check-in
-                                long   → quick log
+                                long   → sound source
                                 double → text trusted contacts
-                                triple → call 988 (5 s cancel)
- haptic pattern  ◀──write───  result vibration (1/2/3 pulses)
+                                triple → call 988
+                                (5 s; one more press cancels)
+ haptic pattern  ◀──write───  text and call progress, breathing
 
                               capture/audioBuffer.ts
                               (16 kHz mono PCM, RAM only)
@@ -55,12 +56,17 @@ The ML service never talks to the phone, the dashboard or the database. Only `ba
 ### Check-in (single press)
 1. Phone grabs the last 15 s of audio (from the badge if connected, else its own buffer, else it listens for the next 15 s) and sends it to `POST /checkins/analyze` ([checkins.py](../backend/app/routers/checkins.py)).
 2. Backend calls `analyze_audio` (with the patient's voiceprint, if enrolled). If speech was detected, it then calls `analyze_context` with the transcript.
-3. One photo (the badge's, if turned on, or the phone's) goes through the same route to `analyze_vision`.
+3. One photo (the badge's, unless turned off, or the phone's) goes through the same route to `analyze_vision`.
 4. The phone shows the results and vibrates, and asks `POST /coping/suggest` for one idea the clinician hasn't turned off ([coping.py](../backend/app/routers/coping.py)). Slow breathing comes next (the support screen first if `threat` is `possible`), then that idea. Breathing and grounding open their own step; reach out opens a blank text; the rest are done in the moment. If the coach has nothing, the app offers grounding.
 5. If they tried the idea, "Did that help?", which the backend passes to `rate_coping`; then the distress rating.
 6. Only a summary is saved: distress before/after, `speech_detected`, `source_label`, `own_voice`, `threat`, whether vision was confident, which idea was suggested and its rating. The transcript is end-to-end encrypted on the phone before saving. Audio and images are never stored.
 
-### Quick log (long press)
+### Sound source (long press)
+1. The phone fetches the badge's last 15 seconds of sound (no photo), or uses its own mic.
+2. `POST /checkins/analyze` with audio only → `analyze_audio`, then `analyze_context` if there was speech.
+3. The screen shows the likely source and the words. There's no distress rating, and nothing is saved.
+
+### Quick log (from Home)
 1. Phone records up to 3 minutes. If speech to text is set up on the phone, Whisper runs there (`mobile/src/journal/transcriber.ts`) and nothing is sent. Otherwise it goes to `POST /journal/transcribe` → `transcribe_reflection`.
 2. The user can edit the text. The phone works out the fields itself with a copy of `extract_journal`'s rules (`mobile/src/journal/extract.ts`, checked by `npm run check:extract`). The app no longer calls `POST /journal/extract` (D37); if you change `extract_journal`'s rules, change that file too and regenerate `mobile/scripts/extract-cases.json`.
 3. If `risk_flag` is true, the app immediately opens a support screen with 988 and the trusted contacts.
@@ -75,7 +81,7 @@ What your outputs actually change on screen, so you know which fields matter mos
 
 | Field | What the app does with it | Where |
 |---|---|---|
-| `audio.confidence` < 0.5, or `source_label == "unknown"` | Shows "Vera isn't sure about this one". That, or `threat == "unclear"`, also triggers the 3-pulse "look at the phone" vibration | `mobile/src/app/checkin.tsx` (`LOW_CONFIDENCE = 0.5`) |
+| `audio.confidence` < 0.5, or `source_label == "unknown"` | Shows "Vera isn't sure about this one". That, or `threat == "unclear"`, also triggers the 3-pulse "look at the phone" vibration | `mobile/src/ui/SoundResult.tsx` (`LOW_CONFIDENCE = 0.5`) |
 | `audio.source_label` | Shown as a plain phrase ("a TV", "someone nearby"…), saved to the check-in, used in insights | `S.sources` in `mobile/src/copy/strings.ts` |
 | `audio.own_voice` | Shows "This sounded like your own voice." and hides the context card | `checkin.tsx` |
 | `context.threat` | `none` → calm card. `unclear` → says so honestly. `possible` → adds a support line, and the support screen comes before breathing | `checkin.tsx` |
@@ -119,7 +125,7 @@ Everything else is yours to change: endpoints, fields, models, hosting, batching
 | `backend/tests/test_ml_client.py` | `test_real_mode_*` checks exactly what goes over the wire |
 | `backend/app/routers/checkins.py`, `journal.py`, `clinician.py`, `coping.py`, `voice.py`, `services/insights.py` | The call sites |
 | `mobile/src/api/types.ts` | The app's copy of the result types |
-| `mobile/src/app/checkin.tsx`, `quicklog.tsx`, `settings/voice.tsx` | Where results are displayed and thresholds applied |
+| `mobile/src/ui/SoundResult.tsx` (shared by `checkin.tsx` and `source.tsx`), `mobile/src/app/quicklog.tsx`, `settings/voice.tsx` | Where results are displayed and thresholds applied |
 | `mobile/src/copy/strings.ts` (`S.coping`) | Wording for each coping strategy id |
 | `dashboard/src/lib/types.ts`, `components/PatientView.tsx`, `components/CopingCards.tsx` | Insights types and display, toolkit toggles |
 
@@ -141,7 +147,7 @@ The badge is a BLE peripheral. The phone is the central. The firmware decides th
 | File | What it holds |
 |---|---|
 | `docs/BADGE_BLE_SPEC.md` | UUIDs, byte layouts, timing |
-| `mobile/src/badge/ble.ts` | Scanning, connecting, decoding Button Events and Status, reading Media URL/Token and battery, writing haptics and breathing |
+| `mobile/src/badge/ble.ts` | Scanning, connecting, decoding Button Events and Status, reconnecting by itself, reading Media URL/Token/Key, writing haptics and breathing |
 | `mobile/src/badge/badgeMedia.ts` | Fetching and decrypting the badge's sound and photo over Wi-Fi |
 | `mobile/src/badge/events.ts` | Gesture codes and the press detector the simulator uses (match its timing) |
 | `mobile/src/badge/actions.ts` | What each gesture does in the app |
@@ -150,7 +156,8 @@ The badge is a BLE peripheral. The phone is the central. The firmware decides th
 Testing the real badge once the parts arrive: [HARDWARE_TEST.md](HARDWARE_TEST.md).
 
 Open hardware questions:
-- **Battery level.** The badge reports a fixed percentage until something reads the UPS board's charge.
+- **Presses while the phone is locked.** The app is built for it (DECISIONS.md D52) but it hasn't met a real badge and a locked iPhone yet.
+- **What the badge's screen shows for a cancelling press.** The badge can't tell it from a check-in, so it says "Checking…".
 - **Direction of sound.** Needs two or more mics; the current build has one.
 - **On-badge inference.** Nothing assumes it can't happen. If some detection runs on the badge, define what it sends and the backend/app can take results instead of raw media.
 
@@ -169,7 +176,7 @@ Then call the same route the phone uses:
 
 ```bash
 TOKEN=$(curl -s localhost:8000/auth/login -H 'content-type: application/json' \
-  -d '{"email":"alex@demo.vera.test","password":"vera-demo-patient"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+  -d '{"email":"james@demo.vera.test","password":"vera-demo-patient"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
 curl -s localhost:8000/checkins/analyze -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d "{\"audio_b64\":\"$(base64 -i sample.wav)\",\"audio_mime\":\"audio/wav\"}"
 ```

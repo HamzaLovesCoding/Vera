@@ -7,8 +7,6 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 import ml_client
-from app.config import settings
-from app.routers import safety as safety_router
 from conftest import connect, make_entry, register
 
 AUDIO = base64.b64encode(b"fake-m4a-bytes" * 50).decode()
@@ -214,59 +212,111 @@ def test_contacts_reads_old_single_contact_rows(patient):
         db.commit()
     r = patient.get("/safety/contacts").json()
     assert r == {"contacts": [{"name": "Sam", "phone": "+15555550123"}], "message": "Hi", "include_location": True}
+    # Someone who never agreed to texts going through the server doesn't get them sent that way.
+    assert patient.post("/safety/alert", json={}).json() == {
+        "unsent": ["+15555550123"], "practice": False, "reason": "off",
+    }
 
 
-def test_alert_without_twilio_tells_phone_to_send(patient):
-    patient.put("/safety/contacts", json=_contacts(("Sam", "+15555550123"), ("Riley", "+15555550199")))
-    r = patient.post("/safety/alert", json={"latitude": 40.7128, "longitude": -74.006}).json()
-    assert r["sent"] is False and r["reason"] == "not_configured"
-    assert r["unsent"] == ["+15555550123", "+15555550199"]
+TWO = (("Sam", "+15555550123"), ("Riley", "+15555550199"))
 
 
-def _twilio(monkeypatch, fail=()):
-    sent = []
-    monkeypatch.setattr(settings, "twilio_account_sid", "AC_test")
-    monkeypatch.setattr(settings, "twilio_auth_token", "tok")
-    monkeypatch.setattr(settings, "twilio_from_number", "+15550000000")
+@pytest.fixture
+def texts(monkeypatch):
+    """A configured number whose texts land in a list. Numbers added to `texts.fail` can't be reached."""
+    from app.config import settings
+    from app.routers import safety
+
+    class Texts(list):
+        fail = set()
+
+    out = Texts()
 
     def fake(to, body):
-        if to in fail:
-            raise safety_router.SmsFailed("nope")
-        sent.append((to, body))
+        if to in out.fail:
+            raise safety.SmsFailed()
+        out.append((to, body))
 
-    monkeypatch.setattr(safety_router, "send_sms", fake)
-    safety_router._recent.clear()
-    return sent
-
-
-def test_alert_with_twilio_texts_every_contact(patient, monkeypatch):
-    sent = _twilio(monkeypatch)
-    patient.put("/safety/contacts", json=_contacts(("Sam", "+15555550123"), ("Riley", "+15555550199")))
-    r = patient.post("/safety/alert", json={"latitude": 40.7128, "longitude": -74.006}).json()
-    assert r["sent"] is True and r["via"] == "twilio" and r["sent_to"] == 2 and r["unsent"] == []
-    assert [to for to, _ in sent] == ["+15555550123", "+15555550199"]
-    assert "Please call me." in sent[0][1] and "maps.google.com/?q=40.71280,-74.00600" in sent[0][1]
-    for _ in range(4):
-        patient.post("/safety/alert", json={})
-    assert patient.post("/safety/alert", json={}).json()["reason"] == "rate_limited"
+    for k in ("twilio_account_sid", "twilio_auth_token", "twilio_from_number"):
+        monkeypatch.setattr(settings, k, "test")
+    monkeypatch.setattr(safety, "send_sms", fake)
+    return out
 
 
-def test_alert_reports_partial_failure(patient, monkeypatch):
-    _twilio(monkeypatch, fail={"+15555550199"})
-    patient.put("/safety/contacts", json=_contacts(("Sam", "+15555550123"), ("Riley", "+15555550199")))
-    r = patient.post("/safety/alert", json={}).json()
-    assert r["sent"] is True and r["sent_to"] == 1 and r["unsent"] == ["+15555550199"]
+def _auto(patient, **kw):
+    assert patient.put("/safety/contacts", json={**_contacts(*TWO, **kw), "auto_send": True}).status_code == 200
 
 
-def test_alert_respects_location_off(patient, monkeypatch):
-    sent = _twilio(monkeypatch)
-    patient.put("/safety/contacts", json=_contacts(("Sam", "+15555550123"), include_location=False))
+def test_alert_texts_every_contact(patient, texts):
+    _auto(patient)
+    assert patient.get("/safety/auto-send").json() == {"available": True, "practice": False}
+    r = patient.post("/safety/alert", json={"latitude": 40.7128, "longitude": -74.006, "utc_offset_min": -480}).json()
+    assert r == {"unsent": [], "practice": False, "reason": None}
+    assert sorted(to for to, _ in texts) == ["+15555550123", "+15555550199"]
+    body = texts[0][1]
+    # The number is a stranger's, so the text has to say who it's from.
+    assert body.startswith("Pat Example sent you this with Vera:") and "Please call me." in body
+    assert "q=40.71280,-74.00600" in body
+
+
+def test_alert_says_when_location_is_missing_or_off(patient, texts):
+    _auto(patient)
+    patient.post("/safety/alert", json={})
+    assert "location wasn't available" in texts[-1][1]
+    _auto(patient, include_location=False)
     patient.post("/safety/alert", json={"latitude": 40.7, "longitude": -74.0})
-    assert "maps.google.com" not in sent[0][1] and "Location" not in sent[0][1]
+    assert "ocation" not in texts[-1][1]
 
 
-def test_alert_needs_contact(patient):
+def test_alert_reports_who_it_could_not_text(patient, texts):
+    _auto(patient)
+    texts.fail = {"+15555550199"}
+    assert patient.post("/safety/alert", json={}).json()["unsent"] == ["+15555550199"]
+
+
+def test_alert_limits_a_stuck_button(patient, texts):
+    _auto(patient)
+    for _ in range(5):
+        patient.post("/safety/alert", json={})
+    r = patient.post("/safety/alert", json={}).json()
+    assert r["reason"] == "rate_limited" and len(r["unsent"]) == 2 and len(texts) == 10
+
+
+def test_alert_without_a_number_leaves_it_to_the_phone(patient):
     assert patient.post("/safety/alert", json={}).status_code == 404
+    _auto(patient)
+    assert patient.get("/safety/auto-send").json() == {"available": False, "practice": False}
+    r = patient.post("/safety/alert", json={}).json()
+    assert r["reason"] == "not_configured" and len(r["unsent"]) == 2
+
+
+def test_practice_mode_never_reaches_twilio(patient, monkeypatch):
+    from app.config import settings
+    from app.services import sms
+
+    monkeypatch.setattr(settings, "sms_practice", True)
+    monkeypatch.setattr(sms.httpx, "post", lambda *a, **k: pytest.fail("texted for real"))
+    _auto(patient)
+    assert patient.post("/safety/alert", json={}).json() == {"unsent": [], "practice": True, "reason": None}
+
+
+@pytest.mark.parametrize("first,later,ok", [
+    ("queued", "sent", True), ("queued", "undelivered", False), ("queued", "queued", True), ("failed", None, False),
+])
+def test_twilio_accepting_a_text_is_not_the_same_as_sending_it(monkeypatch, caplog, first, later, ok):
+    import httpx
+    from app.services import sms
+
+    reply = lambda s, code: httpx.Response(code, json={"sid": "SM1", "status": s}, request=httpx.Request("GET", "http://t"))
+    monkeypatch.setattr(sms.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sms.httpx, "post", lambda *a, **k: reply(first, 201))
+    monkeypatch.setattr(sms.httpx, "get", lambda *a, **k: reply(later, 200))
+    if ok:
+        sms.send_sms("+15555550123", "private words")
+    else:
+        with pytest.raises(sms.SmsFailed):
+            sms.send_sms("+15555550123", "private words")
+    assert "private words" not in caplog.text and "5555550123" not in caplog.text
 
 
 # ---- health + insights ----------------------------------------------------
@@ -315,6 +365,34 @@ def test_insights_detect_short_sleep_pattern(patient, clinician):
     assert "More logged episodes after short sleep" in titles
     assert ins["top_triggers"][0] == {"trigger": "poor sleep", "count": 30}
     assert ins["distress_change"] == -2
+
+
+@pytest.mark.parametrize("offset", [-480, None])
+def test_entries_reach_insights_on_the_patients_own_calendar_day(patient, clinician, monkeypatch, offset):
+    connect(patient, clinician)
+    patient.patch("/me/settings", {"analysis_enabled": True, "health_sharing_enabled": True})
+    day = date.today() - timedelta(days=3)
+    patient.post("/health/daily", {"days": [{"day": day.isoformat(), "sleep_hours": 5, "utc_offset_min": offset}]})
+    nine_pm = datetime(day.year, day.month, day.day, 21, tzinfo=timezone(timedelta(hours=-8)))
+    patient.post(
+        "/journal/entries",
+        {
+            "occurred_at": nine_pm.isoformat(),
+            "fields": {"type": "voice", "theme": "t", "distress": 3, "triggers": []},
+            "text": patient.encrypt("x"),
+        },
+    )
+    patient.post("/checkins", {"occurred_at": nine_pm.isoformat(), "distress_before": 4})
+
+    sent = []
+    original = ml_client.get_insights
+    monkeypatch.setattr(ml_client, "get_insights", lambda pid, data: sent.append(data) or original(pid, data))
+    assert clinician.get(f"/clinician/patients/{patient.id}/insights").status_code == 200
+    # Without a time zone from the phone the server only knows UTC, where 9 pm is already the next day.
+    expected = day if offset else day + timedelta(days=1)
+    assert sent[0].entries[0].at.date() == expected and sent[0].checkins[0].at.date() == expected
+    assert sent[0].entries[0].at == nine_pm
+    assert "utc_offset_min" not in clinician.get(f"/clinician/patients/{patient.id}/summary").json()["health"][0]
 
 
 def test_analysis_off_clears_cached_insights(patient, clinician):

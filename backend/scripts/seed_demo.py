@@ -9,7 +9,7 @@ Re-running deletes the previous synthetic accounts and recreates them. Real
 (non-synthetic) accounts are never touched.
 
 Built-in patterns, so the dashboard and insights have something to find:
-- Alex:   more episodes on days after short sleep (< 6 h), and voices shift
+- James:  more episodes on days after short sleep (< 6 h), and voices shift
           toward "commanding voice" in the last 3 weeks. Health + analysis on.
 - Jordan: mostly "reading someone" at work; check-ins help a lot; busier last week.
 - Sam:    evening voices, mostly "inside"; slowly improving over the 60 days.
@@ -33,17 +33,23 @@ from app.security import hash_password
 
 DAYS = 60
 # Picked from a search so each persona's built-in pattern shows in both the mock and the real insights service
-# (and short sleep only for Alex). With ~60 days of data the real service's stricter test catches Alex's sleep
+# (and short sleep only for James). With ~60 days of data the real service's stricter test catches James's sleep
 # pattern in only about two thirds of seeds, so changing this or the personas means re-checking the flags.
 PERSONA_SEED = "v45"
-# Seeded times are in this computer's timezone so "9 pm" looks like 9 pm in the demo.
-LOCAL_TZ = datetime.now().astimezone().tzinfo
+
+
+def _local(day: date, hour: int, minute: int = 0) -> datetime:
+    """A time in this computer's timezone, so "9 pm" looks like 9 pm in the demo. Converted to UTC here
+    because SQLite drops the time zone and the app reads stored times as UTC."""
+    return datetime(day.year, day.month, day.day, hour, minute).astimezone(timezone.utc)
+
+
 CLINICIAN = {"email": "clinician@demo.vera.test", "name": "Dr. Riley Morgan (synthetic)", "password": "vera-demo-clinician"}
 PATIENT_PASSWORD = "vera-demo-patient"
 
 PERSONAS: List[Dict] = [
     {
-        "key": "alex", "name": "Alex (synthetic)", "analysis": True, "health": True, "connect": True,
+        "key": "james", "seed": "alex", "name": "James (synthetic)", "analysis": True, "health": True, "connect": True,
         "rate": 0.3, "short_sleep_boost": 5.0, "sleep": (6.5, 1.4), "hours": (9, 23),
         "types": {"voice": 0.55, "misreading": 0.2, "vision": 0.15, "other": 0.1},
         "where": {"outside": 0.7, "inside": 0.2, "unsure": 0.1},
@@ -95,7 +101,7 @@ VOICE = [
     "I heard whispering that sounded like it was about me.",
     "A voice kept repeating the same couple of words.",
 ]
-# Used for Alex's theme shift. Kept free of risk language on purpose.
+# Used for James's theme shift. Kept free of risk language on purpose.
 COMMANDING = [
     "A voice kept telling me to leave the room.",
     "The voice told me to stop talking to people.",
@@ -157,7 +163,7 @@ def _coping_features(hour: int, people_nearby: bool, others_talking: bool) -> Li
 
 
 def _seed_coping(crng: random.Random, at: datetime, src: str) -> Dict:
-    hour = at.astimezone(LOCAL_TZ).hour
+    hour = at.astimezone().hour
     options = [k for k in COPING_HELP if k != "postpone" or 7 <= hour < 22]
     strategy = crng.choice(options)
     tried = crng.random() < 0.75
@@ -231,7 +237,8 @@ def seed() -> None:
 
     for persona in PERSONAS:
         # One stream per persona, so tuning one persona's numbers doesn't reshuffle the others' patterns.
-        rng = random.Random(f"{PERSONA_SEED}-{persona['key']}")
+        # James was called Alex; keeping that seed keeps the same data and flags.
+        rng = random.Random(f"{PERSONA_SEED}-{persona.get('seed', persona['key'])}")
         email = f"{persona['key']}@demo.vera.test"
         patient, ident = _make_user(db, email, persona["name"], "patient", PATIENT_PASSWORD, persona)
         jk = e2e.new_journal_key()
@@ -262,6 +269,8 @@ def seed() -> None:
                             "resting_hr": round(rng.gauss(64 + (5 if short else 0), 3)),
                             "hrv_ms": round(rng.gauss(48 - (9 if short else 0), 6)),
                             "steps": max(300, int(rng.gauss(6500 - (1500 if short else 0), 2200))),
+                            # As the phone sends it, so evening entries match the right day's sleep.
+                            "utc_offset_min": int(_local(day, 12).astimezone().utcoffset().total_seconds() // 60),
                         },
                     )
                 )
@@ -276,7 +285,7 @@ def seed() -> None:
                 kind = _pick(rng, persona["types"])
                 text = _reflection(rng, persona, kind, short, progress)
                 ex = ml_mocks.extract_journal(text)
-                at = datetime(day.year, day.month, day.day, rng.randint(*persona["hours"]), rng.randint(0, 59), tzinfo=LOCAL_TZ)
+                at = _local(day, rng.randint(*persona["hours"]), rng.randint(0, 59))
                 if at > now:
                     at = now - timedelta(minutes=rng.randint(5, 120))
                 distress = _clamp(rng.gauss(3.0 + (0.8 if short else 0) - 0.8 * max(0, -persona["trend"]) * progress, 0.8))
@@ -309,7 +318,7 @@ def seed() -> None:
                 before = _clamp(rng.gauss(3.3 + (0.5 if short else 0), 0.9))
                 after = _clamp(before - max(0.0, rng.gauss(persona["relief"], 0.7)))
                 src = rng.choice(CHECKIN_SOURCES)
-                at = datetime(day.year, day.month, day.day, rng.randint(*persona["hours"]), rng.randint(0, 59), tzinfo=LOCAL_TZ)
+                at = _local(day, rng.randint(*persona["hours"]), rng.randint(0, 59))
                 if at > now:
                     at = now - timedelta(minutes=rng.randint(5, 120))
                 c = CheckIn(

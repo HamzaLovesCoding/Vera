@@ -52,7 +52,11 @@
     "check:copy": "node scripts/check-copy.mjs",
     "postinstall": "patch-package",
     "lint": "expo lint",
-    "check:extract": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-extract.mjs"
+    "check:extract": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-extract.mjs",
+    "check:badge": "node --no-warnings --experimental-transform-types scripts/check-events.mjs && node --no-warnings --experimental-transform-types scripts/check-badge-link.mjs",
+    "check:safety": "node --no-warnings --experimental-transform-types scripts/check-safety.mjs",
+    "check:health": "node --no-warnings --experimental-transform-types scripts/check-health.mjs",
+    "check:trends": "node --no-warnings --experimental-transform-types scripts/check-trends.mjs"
   },
   "private": true
 }

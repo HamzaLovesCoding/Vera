@@ -1,13 +1,14 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Text } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 
 import { api } from '../../api/client';
 import type { Grant } from '../../api/types';
 import { S } from '../../copy/strings';
 import { fingerprint } from '../../crypto/e2e';
 import { approveClinician, rotateJournalKey } from '../../crypto/keys';
-import { Body, Button, Card, ErrorText, Heading, Row, Screen, Spinner } from '../../ui/components';
+import { Body, Button, Card, ErrorText, Heading, ListGroup, ListRow, Row, Screen, Section, Spinner } from '../../ui/components';
+import { dayLabel, timeLabel } from '../../ui/dates';
 import { colors, font, type } from '../../ui/theme';
 
 export default function Clinicians() {
@@ -87,7 +88,7 @@ export default function Clinicians() {
 
   return (
     <Screen>
-      <Body>{S.clinicians.intro}</Body>
+      <Body muted>{S.clinicians.intro}</Body>
       {status ? <Body muted>{status}</Body> : null}
       {rotateFailed ? (
         <>
@@ -102,7 +103,7 @@ export default function Clinicians() {
           <Text selectable style={{ fontSize: type.huge, fontFamily: font.bold, letterSpacing: 4, color: colors.text }}>
             {code.code}
           </Text>
-          <Body muted>{S.clinicians.codeBody(new Date(code.expires_at).toLocaleString())}</Body>
+          <Body muted>{S.clinicians.codeBody(`${dayLabel(new Date(code.expires_at))}, ${timeLabel(new Date(code.expires_at))}`)}</Body>
         </Card>
       ) : (
         <Button label={S.clinicians.newCode} onPress={() => act(async () => setCode(await api.post('/access/invites')))} busy={busy} />
@@ -126,20 +127,37 @@ export default function Clinicians() {
         </Card>
       ))}
 
-      <Heading>{S.clinicians.active}</Heading>
-      {!active.length ? <Body muted>{S.clinicians.none}</Body> : null}
-      {active.map((g) => (
-        <Card key={g.id}>
-          <Body style={{ fontFamily: font.bold }}>{g.clinician_name}</Body>
-          <Body muted>{g.clinician_email}</Body>
-          <Button variant="secondary" label={S.clinicians.revoke} onPress={() => revoke(g)} busy={busy} />
-        </Card>
-      ))}
+      <Section title={S.clinicians.active}>
+        {!active.length ? (
+          <ListGroup>
+            <ListRow icon="medkit-outline" title={S.clinicians.none} />
+          </ListGroup>
+        ) : null}
+        {active.map((g) => (
+          <Card key={g.id}>
+            <View>
+              <Body style={{ fontFamily: font.bold }}>{g.clinician_name}</Body>
+              <Body muted style={{ fontSize: type.small }}>{g.clinician_email}</Body>
+            </View>
+            <Button variant="secondary" label={S.clinicians.revoke} onPress={() => revoke(g)} busy={busy} />
+          </Card>
+        ))}
+      </Section>
 
-      {past.length ? <Heading>{S.clinicians.past}</Heading> : null}
-      {past.map((g) => (
-        <Body key={g.id} muted>{`${g.clinician_name} · ${new Date(g.ended_at ?? g.created_at).toLocaleDateString()}`}</Body>
-      ))}
+      {past.length ? (
+        <Section title={S.clinicians.past}>
+          <ListGroup>
+            {past.map((g) => (
+              <ListRow
+                key={g.id}
+                icon="time-outline"
+                title={g.clinician_name}
+                subtitle={new Date(g.ended_at ?? g.created_at).toLocaleDateString()}
+              />
+            ))}
+          </ListGroup>
+        </Section>
+      ) : null}
     </Screen>
   );
 }

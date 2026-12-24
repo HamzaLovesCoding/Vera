@@ -12,7 +12,14 @@ export class ApiError extends Error {
   }
 }
 
-type Opts = { mock?: 'audio' | 'reflection'; mockVision?: boolean; auth?: false | string; timeoutMs?: number };
+type Opts = {
+  mock?: 'audio' | 'reflection';
+  mockVision?: boolean;
+  auth?: false | string;
+  timeoutMs?: number;
+  /** Runs when the sign-in has run out, before signing out lets go of the badge. */
+  beforeSignOut?: () => Promise<void>;
+};
 
 async function request<T>(method: string, path: string, body?: unknown, opts: Opts = {}): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -39,6 +46,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Op
     clearTimeout(timeout);
   }
   if (res.status === 401 && token && token === useSession.getState().token) {
+    await opts.beforeSignOut?.();
     await useSession.getState().signOut();
   }
   if (!res.ok) {

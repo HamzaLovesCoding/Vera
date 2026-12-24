@@ -1,7 +1,10 @@
 import { router } from 'expo-router';
 
+import { stayAwake } from '../../modules/vera-background';
 import { snapshotRolling, useAudio } from '../capture/audioBuffer';
 import { vibrate } from '../feedback/haptics';
+import { alertRunning, pressDuringAlert } from '../safety/countdown';
+import { whenVisible } from '../safety/whenVisible';
 import { usePrefs } from '../store/prefs';
 import { badgeMediaAvailable, type BadgeMedia, fetchBadgeMedia } from './badgeMedia';
 import type { BadgeGesture } from './events';
@@ -35,29 +38,50 @@ export function clearPressMedia() {
   pressBadge = null;
 }
 
+let cancelLater = () => {};
+
+/** These need the screen, so a press with the phone locked opens them once it's unlocked. */
+function openWhenVisible(path: '/checkin' | '/source', again = false) {
+  cancelLater();
+  cancelLater = whenVisible(() => (again ? router.replace(path) : router.push(path)), clearPressMedia);
+}
+
+function openAlert(path: '/safety/text' | '/safety/call', currentPath: string) {
+  cancelLater();
+  stayAwake();
+  // A finished alert can still be on screen when the phone is in a pocket. Replacing it starts a new one.
+  if (currentPath.startsWith('/safety')) router.replace(path);
+  else router.push(path);
+}
+
 export function handleGesture(g: BadgeGesture, currentPath: string) {
+  // During a countdown one tap cancels, but a triple tap always means 988.
+  if (g !== 'triple' && pressDuringAlert()) return;
   switch (g) {
     case 'single':
       if (currentPath === '/checkin' || useAudio.getState().captureActive) return;
       pressSnapshot = snapshotRolling();
       pressBadge = badgeMediaAvailable() ? fetchBadgeMedia(usePrefs.getState().badgePhoto) : null;
       void vibrate('press');
-      router.push('/checkin');
+      openWhenVisible('/checkin');
       return;
     case 'long':
-      if (currentPath === '/quicklog' || useAudio.getState().captureActive) return;
+      if (useAudio.getState().captureActive) return;
+      pressSnapshot = snapshotRolling();
+      // Sound only: this answers where a sound came from, so it doesn't wait for a photo.
+      pressBadge = badgeMediaAvailable() ? fetchBadgeMedia(false) : null;
       void vibrate('press');
-      router.push('/quicklog');
+      // Holding again on that screen checks again, with the newest 15 seconds.
+      openWhenVisible('/source', currentPath === '/source');
       return;
     case 'double':
-      if (currentPath.startsWith('/safety')) return;
       void vibrate('confirmDouble');
-      router.push('/safety/text');
+      openAlert('/safety/text', currentPath);
       return;
     case 'triple':
-      if (currentPath === '/safety/call') return;
+      if (currentPath === '/safety/call' && alertRunning()) return;
       void vibrate('confirmTriple');
-      router.push('/safety/call');
+      openAlert('/safety/call', currentPath);
       return;
   }
 }

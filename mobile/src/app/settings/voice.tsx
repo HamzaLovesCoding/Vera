@@ -123,9 +123,9 @@ export default function VoiceSettings() {
 
   return (
     <Screen>
-      <Body>{S.voice.body}</Body>
+      <Body muted>{S.voice.body}</Body>
       <Card tone="primarySoft">
-        <Text style={styles.quote}>{S.voice.passage}</Text>
+        <Text style={[styles.quote, { backgroundColor: 'transparent', padding: 0 }]}>{S.voice.passage}</Text>
       </Card>
       {state.kind === 'reading' ? (
         <Card tone="sage">

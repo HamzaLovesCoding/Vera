@@ -16,7 +16,7 @@ import sodium from 'react-native-libsodium';
 
 import { b64Standard } from '../crypto/e2e';
 import { usePrefs } from '../store/prefs';
-import { badgeConnected, readBadgeMedia } from './ble';
+import { badgeConnected, readBadgeMedia, useBadgeBle } from './ble';
 
 const TIMEOUT_MS = 4000;
 
@@ -61,6 +61,19 @@ async function get(url: string, token: string): Promise<Uint8Array | null> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Can the phone reach the badge's sound and photo? Runs right after connecting, so iOS asks to pair and to use
+ * the local network then, and not in the middle of someone's first check-in.
+ */
+export async function checkBadgeMedia() {
+  const { info } = useBadgeBle.getState();
+  if (!info?.hasMic && !info?.hasCamera) return;
+  useBadgeBle.setState({ media: 'checking' });
+  const src = await readBadgeMedia();
+  const media = !src?.key ? 'not_paired' : (await get(`${src.url}/health`, src.token)) ? 'ok' : 'unreachable';
+  if (badgeConnected()) useBadgeBle.setState({ media });
 }
 
 /** null when there's no badge to ask or it answered with nothing; then the phone's own mic and camera are used. */

@@ -8,6 +8,7 @@ import type { SafetyContacts } from '../api/types';
 import { S } from '../copy/strings';
 import { joinNames, openDialer988, text988 } from '../safety/actions';
 import { Body, Button } from '../ui/components';
+import { goBack } from '../ui/nav';
 import { colors, font, space, type } from '../ui/theme';
 
 /**
@@ -25,7 +26,7 @@ export default function Support() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.crisisSoft }}>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingTop: space.xl * 1.5 }}>
-        <Text accessibilityRole="header" style={{ fontSize: type.title, fontFamily: font.display, color: colors.text, lineHeight: type.title * 1.2 }}>
+        <Text accessibilityRole="header" style={{ fontSize: type.title, fontFamily: font.bold, letterSpacing: -0.6, color: colors.text, lineHeight: type.title * 1.2 }}>
           {S.support.title}
         </Text>
         <Body>{S.support.body}</Body>
@@ -41,7 +42,7 @@ export default function Support() {
           ) : null}
         </View>
         <Body muted>{S.support.emergency}</Body>
-        <Button variant="quiet" label={S.support.back} onPress={() => router.back()} />
+        <Button variant="quiet" label={S.support.back} onPress={goBack} />
       </ScrollView>
     </SafeAreaView>
   );

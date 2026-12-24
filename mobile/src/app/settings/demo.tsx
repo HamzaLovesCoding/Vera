@@ -19,7 +19,7 @@ export default function Demo() {
   const [badgeKey, setBadgeKey] = useState(p.pretendBadgeKey);
   return (
     <Screen>
-      <Body>{S.demo.body}</Body>
+      <Body muted>{S.demo.body}</Body>
       <Heading>{S.demo.crisisSide}</Heading>
       <Choice
         value={p.crisisButtonSide}
@@ -58,6 +58,7 @@ export default function Demo() {
         autoCapitalize="none"
         autoCorrect={false}
         secureTextEntry
+        textContentType="oneTimeCode" // or iOS covers the field with a "Use Strong Password?" sheet
       />
       <Field
         label={S.demo.pretendBadgeKey}
@@ -67,6 +68,7 @@ export default function Demo() {
         autoCapitalize="none"
         autoCorrect={false}
         secureTextEntry
+        textContentType="oneTimeCode" // or iOS covers the field with a "Use Strong Password?" sheet
       />
     </Screen>
   );

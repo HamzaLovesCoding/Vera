@@ -1,18 +1,21 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Animated, AppState, Easing, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 
+import { badgeConnected, useBadgeBle } from '../badge/ble';
 import { S } from '../copy/strings';
+import { signalBadge } from '../feedback/haptics';
+import { CANCEL_WINDOW_SECONDS, createCountdown } from '../safety/countdown';
 import { Body, Button } from './components';
 import { colors, font, radius, space, type } from './theme';
 
-export const CANCEL_WINDOW_SECONDS = 5;
-
 /**
  * Full-screen 5-second countdown with one huge Cancel button. Nothing is
- * sent or dialled until it reaches zero.
+ * sent or dialled until it reaches zero. With a badge connected it also runs
+ * while the phone is locked, buzzing the badge each second, because a tap on
+ * the badge cancels too.
  */
 export function CancelWindow({
   title,
@@ -28,56 +31,40 @@ export function CancelWindow({
   onCancel: () => void;
 }) {
   const [left, setLeft] = useState(CANCEL_WINDOW_SECONDS);
-  const fired = useRef(false);
+  const hasBadge = useBadgeBle((b) => b.status === 'connected');
   const progress = useState(() => new Animated.Value(1))[0];
   const beat = useState(() => new Animated.Value(1))[0];
 
   useFocusEffect(
     useCallback(() => {
-      let timer: ReturnType<typeof setInterval> | undefined;
-      function stop() {
-        clearInterval(timer);
-        timer = undefined;
-        progress.stopAnimation();
-      }
-      function sync() {
-        stop();
-        if (fired.current || AppState.currentState !== 'active') return;
-        // Returning from another route or the lock screen restores all five seconds.
-        let remaining = CANCEL_WINDOW_SECONDS;
-        setLeft(remaining);
-        progress.setValue(1);
-        Animated.timing(progress, {
-          toValue: 0,
-          duration: CANCEL_WINDOW_SECONDS * 1000,
-          easing: Easing.linear,
-          useNativeDriver: false,
-        }).start();
-        const tick = setInterval(() => {
-          if (timer !== tick || fired.current || AppState.currentState !== 'active') return;
-          setLeft(--remaining);
-          if (remaining === 0) {
-            fired.current = true;
-            stop();
-            onElapsed();
+      const countdown = createCountdown({
+        inView: () => AppState.currentState === 'active',
+        badge: badgeConnected,
+        onTick: (n) => {
+          setLeft(n);
+          if (n < CANCEL_WINDOW_SECONDS) {
+            if (n > 0) void signalBadge('countdown');
+            return;
           }
-        }, 1000);
-        timer = tick;
-      }
-      const sub = AppState.addEventListener('change', sync);
-      sync();
+          progress.setValue(1);
+          Animated.timing(progress, {
+            toValue: 0,
+            duration: CANCEL_WINDOW_SECONDS * 1000,
+            easing: Easing.linear,
+            useNativeDriver: false,
+          }).start();
+        },
+        onPause: () => progress.stopAnimation(),
+        onElapsed,
+      });
+      const sub = AppState.addEventListener('change', countdown.sync);
+      countdown.sync();
       return () => {
         sub.remove();
-        stop();
+        countdown.stop();
       };
     }, [onElapsed, progress]),
   );
-
-  function cancel() {
-    if (fired.current) return;
-    fired.current = true;
-    onCancel();
-  }
 
   useEffect(() => {
     // A soft beat on each second so the countdown is felt, not just read.
@@ -115,10 +102,10 @@ export function CancelWindow({
           />
         </View>
         <Body muted center>
-          {detail}
+          {hasBadge ? `${detail} ${S.safety.badgeCancels}` : detail}
         </Body>
       </View>
-      <Button big icon="close" label={S.safety.cancelBig} variant="secondary" onPress={cancel} />
+      <Button big icon="close" trailingIcon={null} label={S.safety.cancelBig} variant="secondary" onPress={onCancel} />
     </SafeAreaView>
   );
 }
@@ -128,7 +115,7 @@ const DIAL = 184;
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg, padding: space.lg, justifyContent: 'space-between' },
   top: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.lg },
-  title: { fontFamily: font.display, fontSize: type.large + 3, color: colors.text, textAlign: 'center' },
+  title: { fontFamily: font.bold, fontSize: type.large + 3, letterSpacing: -0.4, color: colors.text, textAlign: 'center' },
   dial: {
     width: DIAL,
     height: DIAL,
@@ -144,7 +131,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  count: { fontFamily: font.display, fontSize: 84, color: colors.primary, letterSpacing: -2 },
+  count: { fontFamily: font.bold, fontSize: 84, color: colors.primary, letterSpacing: -2 },
   line: { fontFamily: font.bold, fontSize: type.large + 3, color: colors.text, textAlign: 'center' },
   track: { width: '70%', height: 8, borderRadius: radius.pill, backgroundColor: colors.bgDeep, overflow: 'hidden' },
   fill: { height: 8, borderRadius: radius.pill, backgroundColor: colors.primary },

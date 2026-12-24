@@ -1,29 +1,29 @@
 import { useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert } from 'react-native';
 
 import { api, ApiError } from '../api/client';
-import type { AlertContact, SafetyContacts } from '../api/types';
+import type { AlertContact, AutoSend, SafetyContacts } from '../api/types';
 import { S } from '../copy/strings';
 import { askLocationPermission } from '../safety/actions';
-import { usePrefs } from '../store/prefs';
-import { Body, Button, Card, ErrorText, Field, Heading, ToggleRow } from './components';
-import { space } from './theme';
+import { Body, Button, Card, ErrorText, Field, ListGroup, Section, ToggleRow } from './components';
 
 const MAX_PEOPLE = 3;
 const blank = (): AlertContact => ({ name: '', phone: '' });
 
-/** The 1-3 people a double tap texts, their message, and whether location is added. */
+/** The 1-3 people a double tap texts, their message, whether location is added, and who sends it. */
 export function ContactForm({ onSaved, allowRemoveAll }: { onSaved: () => void; allowRemoveAll?: boolean }) {
   const [people, setPeople] = useState<AlertContact[]>([blank()]);
   const [message, setMessage] = useState<string>(S.setupContact.defaultMessage);
   const [includeLocation, setIncludeLocation] = useState(true);
+  // On for new contacts. Contacts saved before this existed stay off until the person turns it on here.
+  const [autoSend, setAutoSend] = useState(true);
+  const [server, setServer] = useState<AutoSend>({ available: false, practice: false });
   const [existing, setExisting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const viaServer = usePrefs((p) => p.alertViaServer);
-  const updatePrefs = usePrefs((p) => p.update);
 
   useEffect(() => {
+    api.get<AutoSend>('/safety/auto-send').then(setServer).catch(() => {});
     api
       .get<SafetyContacts | null>('/safety/contacts')
       .then((c) => {
@@ -31,6 +31,7 @@ export function ContactForm({ onSaved, allowRemoveAll }: { onSaved: () => void; 
         setPeople(c.contacts.length ? c.contacts : [blank()]);
         setMessage(c.message);
         setIncludeLocation(c.include_location);
+        setAutoSend(!!c.auto_send);
         setExisting(true);
       })
       .catch(() => {});
@@ -49,7 +50,13 @@ export function ContactForm({ onSaved, allowRemoveAll }: { onSaved: () => void; 
     }
     setBusy(true);
     try {
-      await api.put('/safety/contacts', { contacts: filled, message, include_location: includeLocation });
+      await api.put('/safety/contacts', {
+        contacts: filled,
+        message,
+        include_location: includeLocation,
+        // Without a number to text from, the switch wasn't shown, so nobody agreed to anything new.
+        auto_send: server.available ? autoSend : existing && autoSend,
+      });
       if (includeLocation && !(await askLocationPermission())) {
         Alert.alert(S.setupContact.includeLocation, S.setupContact.locationDenied);
       }
@@ -82,26 +89,27 @@ export function ContactForm({ onSaved, allowRemoveAll }: { onSaved: () => void; 
   return (
     <>
       {people.map((p, i) => (
-        <Card key={i}>
-          <Heading>{S.setupContact.personHeading(i + 1)}</Heading>
-          <Field label={S.setupContact.nameLabel} value={p.name} onChangeText={(name) => edit(i, { name })} />
-          <Field
-            label={S.setupContact.phoneLabel}
-            hint={i === 0 ? S.setupContact.phoneHint : undefined}
-            placeholder={S.setupContact.phonePlaceholder}
-            value={p.phone}
-            onChangeText={(phone) => edit(i, { phone })}
-            keyboardType="phone-pad"
-            textContentType="telephoneNumber"
-          />
-          {people.length > 1 ? (
-            <Button
-              variant="quiet"
-              label={S.setupContact.removePerson}
-              onPress={() => setPeople((ps) => ps.filter((_, j) => j !== i))}
+        <Section key={i} title={S.setupContact.personHeading(i + 1)}>
+          <Card>
+            <Field label={S.setupContact.nameLabel} value={p.name} onChangeText={(name) => edit(i, { name })} />
+            <Field
+              label={S.setupContact.phoneLabel}
+              hint={i === 0 ? S.setupContact.phoneHint : undefined}
+              placeholder={S.setupContact.phonePlaceholder}
+              value={p.phone}
+              onChangeText={(phone) => edit(i, { phone })}
+              keyboardType="phone-pad"
+              textContentType="telephoneNumber"
             />
-          ) : null}
-        </Card>
+            {people.length > 1 ? (
+              <Button
+                variant="quiet"
+                label={S.setupContact.removePerson}
+                onPress={() => setPeople((ps) => ps.filter((_, j) => j !== i))}
+              />
+            ) : null}
+          </Card>
+        </Section>
       ))}
       {people.length < MAX_PEOPLE ? (
         <Button variant="secondary" label={S.setupContact.addPerson} onPress={() => setPeople((ps) => [...ps, blank()])} />
@@ -110,22 +118,26 @@ export function ContactForm({ onSaved, allowRemoveAll }: { onSaved: () => void; 
       )}
 
       <Field label={S.setupContact.messageLabel} value={message} onChangeText={setMessage} multiline />
-      <Card>
-        <View style={{ gap: space.md }}>
+      {server.available ? (
+        <Section
+          footer={`${autoSend ? S.setupContact.autoSendOn : S.setupContact.autoSendOff}${server.practice ? ` ${S.setupContact.practiceMode}` : ''}`}
+        >
+          <ListGroup>
+            <ToggleRow grouped icon="paper-plane-outline" label={S.setupContact.autoSend} value={autoSend} onChange={setAutoSend} />
+          </ListGroup>
+        </Section>
+      ) : null}
+      <Section footer={S.setupContact.includeLocationDetail(server.available && autoSend)}>
+        <ListGroup>
           <ToggleRow
+            grouped
+            icon="location-outline"
             label={S.setupContact.includeLocation}
-            detail={S.setupContact.includeLocationDetail}
             value={includeLocation}
             onChange={setIncludeLocation}
           />
-          <ToggleRow
-            label={S.setupContact.viaServer}
-            detail={S.setupContact.viaServerDetail}
-            value={viaServer}
-            onChange={(v) => updatePrefs({ alertViaServer: v })}
-          />
-        </View>
-      </Card>
+        </ListGroup>
+      </Section>
       {error ? <ErrorText>{error}</ErrorText> : null}
       <Button label={S.save} onPress={save} busy={busy} disabled={!message.trim()} />
       {allowRemoveAll && existing ? <Button variant="quiet" label={S.setupContact.removeAll} onPress={removeAll} /> : null}

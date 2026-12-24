@@ -2,26 +2,17 @@ import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BadgeSimulator } from '../badge/BadgeSimulator';
-import { handleGesture } from '../badge/actions';
-import { S } from '../copy/strings';
-import { usePrefs } from '../store/prefs';
-import { useSession } from '../store/session';
-import {
-  Card,
-  Icon,
-  type IconName,
-  ListGroup,
-  ListRow,
-  Screen,
-  SectionLabel,
-  SyntheticBanner,
-  Tappable,
-  ToggleRow,
-} from '../ui/components';
-import { CrisisButton } from '../ui/CrisisButton';
-import { VeraMark, Wordmark } from '../ui/Logo';
-import { colors, font, radius, space, type } from '../ui/theme';
+import { BadgeRow } from '../../badge/BadgeRow';
+import { BadgeSimulator } from '../../badge/BadgeSimulator';
+import { handleGesture } from '../../badge/actions';
+import { useBadgeBle } from '../../badge/ble';
+import { S } from '../../copy/strings';
+import { usePrefs } from '../../store/prefs';
+import { useSession } from '../../store/session';
+import { Icon, type IconName, ListGroup, ListRow, Screen, Section, SyntheticNote, Tappable, ToggleRow } from '../../ui/components';
+import { CrisisButton } from '../../ui/CrisisButton';
+import { VeraMark, Wordmark } from '../../ui/Logo';
+import { colors, font, radius, space, type } from '../../ui/theme';
 
 export default function Home() {
   const user = useSession((s) => s.user);
@@ -29,12 +20,13 @@ export default function Home() {
   const showSimulator = usePrefs((p) => p.showSimulator);
   const crisisSide = usePrefs((p) => p.crisisButtonSide);
   const update = usePrefs((p) => p.update);
+  const badgeConnected = useBadgeBle((b) => b.status === 'connected');
 
   if (!user) return null;
   const firstName = user.display_name.split(' ')[0];
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
-      <Screen style={{ paddingTop: space.sm, gap: space.lg }}>
+      <Screen inTab style={{ paddingTop: space.sm, gap: space.lg }}>
         {/* 988 lives in the top bar on every screen; which side is set in Demo tools while we compare. */}
         {crisisSide === 'left' ? (
           <View style={styles.topBar}>
@@ -64,9 +56,11 @@ export default function Home() {
           <Text style={styles.subtitle}>{S.home.subtitle}</Text>
         </View>
 
-        {user.is_synthetic ? <SyntheticBanner /> : null}
-
         <CheckInCard />
+
+        <ListGroup>
+          <ListRow icon="ear-outline" title={S.home.source} subtitle={S.home.sourceSub} onPress={() => handleGesture('long', '/home')} />
+        </ListGroup>
 
         <View style={styles.tiles}>
           <Tile
@@ -74,7 +68,7 @@ export default function Home() {
             bg={colors.lavender}
             title={S.home.quickLog}
             sub={S.home.quickLogSub}
-            onPress={() => handleGesture('long', '/home')}
+            onPress={() => router.push('/quicklog')}
           />
           <Tile
             icon="book-outline"
@@ -85,26 +79,27 @@ export default function Home() {
           />
         </View>
 
-        {showSimulator ? (
-          <View style={{ gap: space.sm + 4 }}>
-            <SectionLabel>{S.badge.simulatorTitle}</SectionLabel>
+        <Section title={S.home.ready}>
+          <ListGroup>
+            <BadgeRow />
+            <ToggleRow
+              grouped
+              icon={listening ? 'radio-outline' : 'mic-off-outline'}
+              label={S.home.listeningToggle}
+              detail={listening ? S.home.listeningOnDetail : S.home.listeningOffDetail}
+              value={listening}
+              onChange={(v) => update({ listeningEnabled: v })}
+            />
+          </ListGroup>
+        </Section>
+
+        {showSimulator && !badgeConnected ? (
+          <Section title={S.badge.simulatorTitle}>
             <BadgeSimulator />
-          </View>
+          </Section>
         ) : null}
 
-        <Card>
-          <ToggleRow
-            icon={listening ? 'radio-outline' : 'mic-off-outline'}
-            label={S.home.listeningToggle}
-            detail={listening ? S.home.listeningOnDetail : S.home.listeningOffDetail}
-            value={listening}
-            onChange={(v) => update({ listeningEnabled: v })}
-          />
-        </Card>
-
-        <ListGroup>
-          <ListRow icon="settings-outline" title={S.home.settings} subtitle={S.home.settingsSub} onPress={() => router.push('/settings')} />
-        </ListGroup>
+        {user.is_synthetic ? <SyntheticNote /> : null}
       </Screen>
     </SafeAreaView>
   );
@@ -177,7 +172,7 @@ const styles = StyleSheet.create({
   greeting: { fontFamily: font.regular, fontSize: type.huge, color: colors.text, lineHeight: type.huge * 1.18, letterSpacing: -0.8 },
   name: { fontFamily: font.extrabold },
   subtitle: { fontFamily: font.medium, fontSize: type.body, color: colors.muted, lineHeight: type.body * 1.45 },
-  hero: { backgroundColor: colors.night, borderRadius: radius.xl, padding: space.lg, gap: space.xxl },
+  hero: { backgroundColor: colors.night, borderRadius: radius.xl, padding: space.lg, gap: space.xl },
   heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heroTitle: { fontFamily: font.extrabold, fontSize: type.title, color: colors.onNight, letterSpacing: -0.6 },
   heroSub: { fontFamily: font.medium, fontSize: type.body, color: colors.onNightMuted, lineHeight: type.body * 1.4 },
@@ -191,7 +186,7 @@ const styles = StyleSheet.create({
   },
   tiles: { flexDirection: 'row', gap: space.sm + 4 },
   // Content sits at the top so both titles share one line, whatever the subtitle length.
-  tile: { minHeight: 176, borderRadius: radius.lg, padding: space.md + 4, gap: space.lg },
+  tile: { minHeight: 156, borderRadius: radius.lg, padding: space.md + 4, gap: space.lg },
   tileIcon: {
     width: 44,
     height: 44,

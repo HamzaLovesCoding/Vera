@@ -50,13 +50,14 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Vera adds your location to the text your trusted contacts get when you double-tap your badge. It goes from your phone straight to them."
+          "locationWhenInUsePermission": "Vera adds your location to the text your trusted contacts get when you double-tap your badge. Vera doesn't keep it."
         }
       ],
       [
         "react-native-ble-plx",
         {
-          "isBackgroundEnabled": false,
+          "isBackgroundEnabled": true,
+          "modes": ["central"],
           "bluetoothAlwaysPermission": "Vera connects to your Vera badge over Bluetooth so the badge button works."
         }
       ],
