@@ -3,7 +3,7 @@
     /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd badge_case.py
 
 Units are mm. x = right, y = up, z = toward the front.
-Every part prints without supports: the shells taper at 45 degrees instead of stepping.
+Every part prints without supports: the shells taper at 45 degrees or steeper instead of stepping.
 """
 import os
 import Part, MeshPart
@@ -24,6 +24,7 @@ SCREW_PILOT_R, SCREW_CLEAR_R, SCREW_HEAD_R = 1.4, 1.7, 3.3    # M3
 LENS_Y, WIN_Y, BTN_Y = 24.0, -5.0, -30.0
 BTN_R = 9.0
 CAP_PLAY = 0.3                         # free play between the button cap and its stop; set with a business card when gluing the bar
+SHEET, SHEET_T = 8.0, 0.2              # peel-off sheet around the front shell's thin foot: how far it reaches past the case outline and in from the foot; one layer thick
 SWITCH_H = 5.0                         # push switch, bottom of body to tip; the bar slides on its posts to suit 4.3 to 8
 
 ZF, ZB = D / 2, -D / 2
@@ -119,13 +120,14 @@ def back_tray():
 
 # ---------------------------------------------------------------- 2. front shell (prints face down)
 def front_shell():
-    s = stack([(0, 0), (0, ZF - 4.3), (0.5, ZF - 3.1), (3.3, ZF - 0.3), (3.6, ZF)])
+    # steeper than the tray's edge: with the tray's 45 degrees this stood on a 2 mm ring, and the first print came off the bed
+    s = stack([(0, 0), (0, ZF - 5.2), (0.4, ZF - 4.0), (2.2, ZF - 0.3), (2.4, ZF)])
     s = cut(s, stack([(WALL, -0.01), (WALL, ZF - 5.5), (SEAT_B, PLATE_B)]),
             stack([(SEAT_B, PLATE_B), (SEAT_F, PLATE_F - 0.6), (SEAT_F, ZF - 0.4), (SEAT_F - 0.4, ZF), (SEAT_F - 0.4, ZF + 0.01)]))
     rebate = stack([(1.1, -0.01), (1.1, 2.8)])
     s = cut(s, rebate.cut([box(a - 0.5, b + 0.5, 44, 51, -1, 3) for a, b in TABS]))
-    # screw posts grow out of the corner at 45 degrees, so they don't start in mid-air
-    grow = stack([(SEAT_B - 0.33, PLATE_B), (14.67, PLATE_B - 6.8)]).fuse(box(-40, 40, BOT + 5, TOP - 5, PLATE_B, ZF + 1))
+    # screw posts lean out of the corner about 29 degrees from upright, so they don't start in mid-air or curl up into the nozzle
+    grow = stack([(SEAT_B - 0.33, PLATE_B), (14.97, PLATE_B - 14.0)]).fuse(box(-40, 40, BOT + 5, TOP - 5, PLATE_B, ZF + 1))
     inside = stack([(1.5, 3.0), (1.5, ZF - 5.5), (6.0, PLATE_B)])
     for x, y in SCREWS:
         sx = 1 if x > 0 else -1
@@ -136,7 +138,7 @@ def front_shell():
         s = cut(s, cyl(x, y, SCREW_PILOT_R, ZB + 6, 2.0))
     for a, b in TABS:
         y0, y1 = 44.0, TOP - WALL - GAP
-        s = add(s, prism_x([(y0, 5.4), (48.0, 9.4), (48.0, 0), (y1, 0), (y1, -3.4), (y1 + 1.4, -4.8),
+        s = add(s, prism_x([(y0, 5.4), (48.0, 12.4), (48.0, 0), (y1, 0), (y1, -3.4), (y1 + 1.4, -4.8),
                             (y1 + 1.4, -5.7), (y1 + 0.6, -6.5), (y0 + 2.5, -6.5), (y0, -4.0)], a, b))    # deep catch: the case lets go sooner; cut corner: clears the Pi's jumpers
     return s
 
@@ -189,9 +191,14 @@ def build():
     return {n: f() for n, (f, _) in PARTS.items()}
 
 
-def for_printing(shape, flip):
-    s = shape.copy()
-    if flip:
+def bed_sheet():
+    """One layer around the front shell's foot, inside and out, to hold it on the bed even if the slicer adds no brim. Cut off after printing."""
+    return stack([(-SHEET, ZF - SHEET_T), (-SHEET, ZF)]).cut(stack([(SEAT_F - 0.4 + SHEET, ZF - 1), (SEAT_F - 0.4 + SHEET, ZF + 1)]))
+
+
+def for_printing(name, shape):
+    s = add(shape, bed_sheet()) if name == "2-front-shell" else shape.copy()
+    if PARTS[name][1]:
         s.rotate(V(0, 0, 0), V(0, 1, 0), 180)
     b = s.BoundBox
     s.translate(V(-b.Center.x, -b.Center.y, -b.ZMin))
@@ -205,7 +212,7 @@ def mesh(shape):
 def export():
     shapes = build()
     for n, s in shapes.items():
-        m = mesh(for_printing(s, PARTS[n][1]))
+        m = mesh(for_printing(n, s))
         m.write(os.path.join(OUT, n + ".stl"))
         b = m.BoundBox
         print("%-15s %.1f x %.1f x %.1f mm, %.1f cm3, solids %d, valid %s, watertight %s" % (

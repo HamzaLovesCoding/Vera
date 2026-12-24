@@ -72,7 +72,7 @@ def rebuilt(part, **sizes):
 
 # ---------------------------------------------------------------- unsupported layers (runs once per part, in parallel)
 def layers(name):
-    shape = M["for_printing"](M["PARTS"][name][0](), M["PARTS"][name][1])
+    shape = M["for_printing"](name, M["PARTS"][name][0]())
     face = lambda z: Part.makeFace(shape.slice(V(0, 0, 1), z), "Part::FaceMakerBullseye")
     below, worst = face(0.1), []
     for k in range(1, int(shape.BoundBox.ZLength / 0.2 + 0.49)):
@@ -235,23 +235,27 @@ check(overlap(ribbon, join(tray, shell)) < 0.01, "the camera ribbon has room to 
 closing = [C[k] for k in ("camera", "screen", "screen jumpers", "switch", "mic socket", "mic")]
 inside = join(tray, *[C[k] for k in ("Pi board", "Pi ports", "jumpers", "mic plug", "power plug", "motor", "motor jumpers", "neck cord")])
 check(max(overlap(swing(c, mm), inside) for c in closing + [plate, bar, shell] for mm in (0, 5, 10, 20, 30, 40)) < 0.05, "everything on the front clears everything in the tray while it swings")
-# the 150 mm camera ribbon is about 19 mm too long to go straight over, so the guide doubles it back past the middle. 16 wide, drawn 0.4 thick
+# the 150 mm camera ribbon is about 19 mm too long to go straight over, so the guide folds the spare into a zigzag at the middle. 16 wide, drawn 0.4 thick.
+# In the build photo the ribbon lies flat with the Pi's chips up and the camera's lens down. Here both face the front, so it has to turn over an odd number of
+# times: at the Pi, twice in the zigzag, at the 45 degree fold, and in the last loop. With one double-back instead of two the camera would face backwards.
 def half_turn(r, x, z, side):            # the ribbon turning over at x, z, across y 20 to 36
     ring = Part.makeCylinder(r + 0.2, 16, V(x, Y + 7, z), V(0, 1, 0)).cut(Part.makeCylinder(r - 0.2, 16, V(x, Y + 7, z), V(0, 1, 0)))
     return ring.common(box(min(x, x + side * 9), max(x, x + side * 9), Y, Y + 30, z - 9, z + 9))
 
 
-for past in (9, 12):
+for back_to, zig in ((-1, 8), (-1, 10), (-3, 12), (1, 10)):    # where the first run ends, and how far it doubles back
     x1, z0 = X + 67.1, T + 0.8
-    z1, z2, z3 = z0 + 8, z0 + 13, 8.6
-    r3 = (z3 - z2) / 2
-    used = 3.5 + 2.1 + math.pi * 4 + (x1 + past) + math.pi * 2.5 + past + math.pi * r3
+    z1, r = z0 + 8, 2.0
+    z2, z3, z4 = z1 + 2 * r, z1 + 4 * r, 8.6
+    r4, out = (z4 - z3) / 2, back_to + zig
+    turns = [half_turn(4, x1, z0 + 4, 1), half_turn(r, back_to, z1 + r, -1), half_turn(r, out, z2 + r, 1)]
+    used = 3.5 + 2.1 + math.pi * 4 + (x1 - back_to) + math.pi * r + zig + math.pi * r + out + math.pi * r4
     low = (28 + 13.5 - (150 - used)) / 2                  # where the last loop starts to turn up
-    loop = Part.makeCylinder(r3 + 0.2, 16, V(-8, low, z2 + r3), V(1, 0, 0)).cut(Part.makeCylinder(r3 - 0.2, 16, V(-8, low, z2 + r3), V(1, 0, 0))).common(box(-9, 9, low - 9, low, -15, 15))
-    route = join(half_turn(4, x1, z0 + 4, 1), box(-past, x1, Y + 7, Y + 23, z1 - 0.2, z1 + 0.2), half_turn(2.5, -past, z1 + 2.5, -1),
-                 box(-past, 8, Y + 7, Y + 23, z2 - 0.2, z2 + 0.2), box(-8, 8, low, Y + 23, z2 - 0.2, z2 + 0.2), loop, box(-8, 8, low, 13.5, z3 - 0.2, z3 + 0.2))
+    loop = Part.makeCylinder(r4 + 0.2, 16, V(-8, low, z3 + r4), V(1, 0, 0)).cut(Part.makeCylinder(r4 - 0.2, 16, V(-8, low, z3 + r4), V(1, 0, 0))).common(box(-9, 9, low - 9, low, -15, 15))
+    route = join(*turns, box(back_to, x1, Y + 7, Y + 23, z1 - 0.2, z1 + 0.2), box(back_to, out, Y + 7, Y + 23, z2 - 0.2, z2 + 0.2),
+                 box(-8, out, Y + 7, Y + 23, z3 - 0.2, z3 + 0.2), box(-8, 8, low, Y + 23, z3 - 0.2, z3 + 0.2), loop, box(-8, 8, low, 13.5, z4 - 0.2, z4 + 0.2))
     near = min((round(gap(route, p), 1), n) for n, p in list(S.items()) + [(k, C[k]) for k in ("jumpers", "screen", "screen jumpers", "mic", "mic socket", "Pi ports", "motor jumpers")])
-    check(near[0] > 0.4, "the whole 150 mm ribbon fits, doubled back %d mm past the middle (nearest: %s, %.1f)" % (past, near[1], near[0]))
+    check(near[0] > 0.4 and (len(turns) + 2) % 2, "the whole 150 mm ribbon fits with a %d mm zigzag from x %d, turning over %d times; lowest at y %.1f (nearest: %s, %.1f)" % (zig, back_to, len(turns) + 2, low - r4, near[1], near[0]))
 # the mic adapter's 93 mm of cable (photo), a possible route with the same endpoints and a 9.95 mm minimum centreline radius
 CABLE = [
     (8.1, -14.5, -10.8), (6.77, -21.15, -10.79), (3.18, -26.97, -10.68),
@@ -303,9 +307,26 @@ for n, j in jobs.items():
     # a slicer bridges a short gap or a narrow ledge without support; an island scores 99
     check(spots is not None and all(min(s[0] * 2, s[1]) < 7 for s in spots),
           "%s: %s" % (n, "didn't run" if spots is None else "no islands, no ledge or bridge over 7 mm" + (" (%d short ones, widest %.1f)" % (len(spots), max(min(s[0] * 2, s[1]) for s in spots)) if spots else "")))
-for n, (_, flip) in M["PARTS"].items():
+# the first front shell came off the bed: it stood on a 7 cm2 ring and relied on a slicer brim. The sheet is now part of the file
+printed = M["for_printing"]("2-front-shell", shell)
+grip = lambda s, z: Part.makeFace(s.slice(V(0, 0, 1), z), "Part::FaceMakerBullseye").Area / 100
+foot = grip(shell, M["ZF"] - 0.1)
+check(grip(printed, 0.1) > 60 and foot > 10, "the front shell holds the bed with %.0f cm2, %.0f of it the shell itself" % (grip(printed, 0.1), foot))
+frame = Part.makeFace(printed.slice(V(0, 0, 1), 0.1), "Part::FaceMakerBullseye").Faces
+check(printed.isValid() and len(printed.Solids) == 1 and len(frame) == 1 and len(frame[0].Wires) == 2, "its peel-off sheet is joined to it all the way round, with no gaps")
+check(abs(grip(printed, 0.25) - grip(shell, M["ZF"] - 0.25)) < 0.01, "the sheet is gone 0.25 above the bed, so it prints as one layer")
+def lean(h):                             # how far the edge at height h above the bed hangs over the 0.2 layer below it
+    at = lambda z: Part.makeFace(shell.slice(V(0, 0, 1), M["ZF"] - z), "Part::FaceMakerBullseye")
+    return max([2 * f.Area / f.Length for f in at(h).cut(at(h - 0.2).translated(V(0, 0, -0.2))).Faces] + [0])
+
+
+worst = max(lean(2.9 + 0.8 * k) for k in range(14))
+check(worst < 0.15, "from 2.9 to 13.3 above the bed its edge, posts and hooks lean out %.2f a layer at most (0.21 on the one that came loose)" % worst)
+burr = M["bed_sheet"]().cut(M["stack"]([(M["SEAT_F"] - 0.4 + 0.5, 10), (M["SEAT_F"] - 0.4 + 0.5, 25)]))
+check(max(overlap(moved(plate, z=z), burr) for z in (0, 0.2, 1, 2)) < 0.01, "the face plate still goes in with 0.5 of the sheet left on the inside edge")
+for n in M["PARTS"]:
     f = os.path.join(HERE, n + ".stl")
-    m, want = Mesh.Mesh(f), M["mesh"](M["for_printing"](S[n[2:]], flip))
+    m, want = Mesh.Mesh(f), M["mesh"](M["for_printing"](n, S[n[2:]]))
     same = m.CountFacets == want.CountFacets and abs(m.Volume - want.Volume) < 0.5
     check(m.isSolid() and not m.hasNonManifolds() and not m.hasSelfIntersections() and abs(m.BoundBox.ZMin) < 1e-3 and same,
           "%s.stl is watertight, sits on the bed and matches the source" % n)
@@ -315,7 +336,7 @@ if os.path.exists(SLICER):
                                     "--fill-density", "100%" if n == "5-button-bar" else "20%",
                                     *(["--fill-pattern", "rectilinear"] if n == "5-button-bar" else []),
                                     "--top-solid-layers", "5", "--bottom-solid-layers", "4", "--elefant-foot-compensation", "0.2",
-                                    "--slowdown-below-layer-time", "10", "--cooling", "--brim-width", "5" if n[0] == "2" else "0", "--bed-shape", "0x0,180x0,180x180,0x180",
+                                    "--slowdown-below-layer-time", "10", "--cooling", "--brim-width", "0", "--bed-shape", "0x0,180x0,180x180,0x180",
                                     "--center", "90,90", "--output", os.path.join(tmp, n + ".gcode"), os.path.join(HERE, n + ".stl")],
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for n in M["PARTS"]}
         for n, p in run.items():
