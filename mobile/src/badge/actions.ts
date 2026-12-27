@@ -25,9 +25,9 @@ export function takePressSnapshot(): Uint8Array | null {
  * When a badge is connected, its own 15 s of sound (and, if the user turned it on, one photo) are
  * requested at the instant of the press too. The phone's snapshot stays as the fallback.
  */
-let pressBadge: Promise<BadgeMedia | null> | null = null;
+let pressBadge: BadgeMedia | null = null;
 
-export function takePressBadgeMedia(): Promise<BadgeMedia | null> | null {
+export function takePressBadgeMedia(): BadgeMedia | null {
   const p = pressBadge;
   pressBadge = null;
   return p;
@@ -68,8 +68,7 @@ export function handleGesture(g: BadgeGesture, currentPath: string) {
     case 'long':
       if (useAudio.getState().captureActive) return;
       pressSnapshot = snapshotRolling();
-      // Sound only: this answers where a sound came from, so it doesn't wait for a photo.
-      pressBadge = badgeMediaAvailable() ? fetchBadgeMedia(false) : null;
+      pressBadge = badgeMediaAvailable() ? fetchBadgeMedia(usePrefs.getState().badgeHoldPhoto) : null;
       void vibrate('press');
       // Holding again on that screen checks again, with the newest 15 seconds.
       openWhenVisible('/source', currentPath === '/source');

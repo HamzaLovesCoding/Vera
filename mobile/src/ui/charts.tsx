@@ -1,59 +1,35 @@
 import { useState } from 'react';
 import { type GestureResponderEvent, StyleSheet, Text, View } from 'react-native';
 
-import { Row } from './components';
-import { colors, font, radius, space, type } from './theme';
+import { styles as ui } from './components';
+import { colors, font, space, type } from './theme';
 
-/** A page's headline: a quiet label, one large value, and a line about it. */
-export function Figure({ label, value, unit, detail }: { label: string; value: string; unit?: string; detail?: string }) {
+/** What a chart says, in one large word or two, between a label and a line about it. */
+export function Figure({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <View style={{ gap: 2 }} accessible accessibilityLiveRegion="polite">
-      <Text style={styles.caption}>{label}</Text>
-      <Text style={styles.figure}>
-        {value}
-        {unit ? <Text style={styles.unit}>{unit}</Text> : null}
-      </Text>
-      {detail ? <Text style={styles.caption}>{detail}</Text> : null}
+      <Text style={ui.hint}>{label}</Text>
+      <Text style={styles.figure}>{value}</Text>
+      <Text style={ui.hint}>{detail}</Text>
     </View>
   );
 }
 
-/** Label, number and a thin bar. `sub` is a quieter line for what the number is compared with. */
-export function BarRow({
-  label,
-  value,
-  max,
-  shown,
-  sub,
-  color = colors.primary,
-  accessibilityLabel,
-}: {
-  label: string;
-  value: number;
-  max: number;
-  shown: string;
-  sub?: string;
-  color?: string;
-  accessibilityLabel?: string;
-}) {
+/** A smaller number that goes with the chart. Two sit side by side. */
+export function Stat({ value, label }: { value: string; label: string }) {
   return (
-    <View accessible accessibilityLabel={accessibilityLabel ?? [label, shown, sub].filter(Boolean).join('. ')} style={{ gap: 6 }}>
-      <Row style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <Text style={styles.barLabel}>{label}</Text>
-        <Text style={styles.barValue}>{shown}</Text>
-      </Row>
-      <View style={styles.track}>
-        <View style={{ width: `${max ? (value / max) * 100 : 0}%`, height: '100%', backgroundColor: color, borderRadius: radius.pill }} />
-      </View>
-      {sub ? <Text style={styles.small}>{sub}</Text> : null}
+    <View style={{ flex: 1, gap: 2 }} accessible>
+      <Text style={styles.stat}>{value}</Text>
+      <Text style={ui.hint}>{label}</Text>
     </View>
   );
 }
 
 export type Column = { value: number | null; /** Under the column, when there's room for all of them. */ tick?: string };
 
-const PLOT = 132;
-const LEVELS = [1, 2, 3, 4, 5];
+const PLOT = 140;
+/** Room for the longest word on the 1-5 scale. */
+const LEVELS_WIDTH = 104;
 /** The primary colour at 30% on white. Solid, so the grid lines don't show through the bars. */
 const QUIET = '#C6CDDC';
 
@@ -63,6 +39,7 @@ const QUIET = '#C6CDDC';
  */
 export function RatingChart({
   columns,
+  levels,
   selected,
   onSelect,
   start,
@@ -71,6 +48,8 @@ export function RatingChart({
   accessibilityValue,
 }: {
   columns: Column[];
+  /** What to call the ratings that get a line. Words, so the chart needs no key. */
+  levels: { at: number; label: string }[];
   selected: number | null;
   onSelect: (i: number | null) => void;
   start: string;
@@ -103,8 +82,8 @@ export function RatingChart({
         >
           {/* Children don't take touches, so locationX is always measured from this view. */}
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {LEVELS.map((n) => (
-              <View key={n} style={[styles.grid, { bottom: (n / 5) * PLOT }]} />
+            {levels.map((l) => (
+              <View key={l.at} style={[styles.grid, { bottom: (l.at / 5) * PLOT }]} />
             ))}
             <View style={styles.columns}>
               {columns.map((c, i) => (
@@ -115,11 +94,11 @@ export function RatingChart({
                     <View
                       style={{
                         width: '64%',
-                        maxWidth: 20,
+                        maxWidth: 40,
                         height: (c.value / 5) * PLOT,
                         backgroundColor: selected == null || selected === i ? colors.primary : QUIET,
-                        borderTopLeftRadius: 4,
-                        borderTopRightRadius: 4,
+                        borderTopLeftRadius: 6,
+                        borderTopRightRadius: 6,
                       }}
                     />
                   )}
@@ -128,15 +107,15 @@ export function RatingChart({
             </View>
           </View>
         </View>
-        <View style={{ width: 20, height: PLOT }}>
-          {[1, 3, 5].map((n) => (
-            <Text key={n} style={[styles.small, styles.level, { bottom: (n / 5) * PLOT - 9 }]}>
-              {n}
+        <View style={{ width: LEVELS_WIDTH, height: PLOT }}>
+          {levels.map((l) => (
+            <Text key={l.at} numberOfLines={1} adjustsFontSizeToFit style={[styles.small, styles.level, { bottom: (l.at / 5) * PLOT - 9 }]}>
+              {l.label}
             </Text>
           ))}
         </View>
       </View>
-      <View style={{ flexDirection: 'row', marginRight: 20 }}>
+      <View style={{ flexDirection: 'row', marginRight: LEVELS_WIDTH }}>
         {columns.every((c) => c.tick) ? (
           columns.map((c, i) => (
             <Text key={i} style={[styles.small, { flex: 1, textAlign: 'center' }]}>
@@ -155,15 +134,11 @@ export function RatingChart({
 }
 
 const styles = StyleSheet.create({
-  caption: { fontFamily: font.medium, fontSize: type.small, color: colors.muted, lineHeight: type.small * 1.4 },
-  figure: { fontFamily: font.bold, fontSize: type.huge, color: colors.text, letterSpacing: -0.8, fontVariant: ['tabular-nums'] },
-  unit: { fontFamily: font.medium, fontSize: type.body, color: colors.muted, letterSpacing: 0 },
-  barLabel: { fontFamily: font.semibold, fontSize: type.small, color: colors.text, flexShrink: 1 },
-  barValue: { fontFamily: font.bold, fontSize: type.small, color: colors.text, fontVariant: ['tabular-nums'] },
-  track: { height: 6, backgroundColor: colors.bgDeep, borderRadius: radius.pill, overflow: 'hidden' },
+  figure: { fontFamily: font.bold, fontSize: type.title, color: colors.text, letterSpacing: -0.6, lineHeight: type.title * 1.2 },
+  stat: { fontFamily: font.bold, fontSize: type.large, color: colors.text, letterSpacing: -0.2, fontVariant: ['tabular-nums'] },
   small: { fontFamily: font.medium, fontSize: type.tiny, color: colors.muted },
   grid: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   columns: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', borderBottomWidth: 1, borderColor: colors.border },
   empty: { width: 4, height: 4, borderRadius: 2, backgroundColor: colors.border, marginBottom: 6 },
-  level: { position: 'absolute', right: 0, lineHeight: 18 },
+  level: { position: 'absolute', left: space.sm + 2, right: 0, lineHeight: 18 },
 });

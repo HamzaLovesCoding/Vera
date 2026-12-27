@@ -62,9 +62,9 @@ The ML service never talks to the phone, the dashboard or the database. Only `ba
 6. Only a summary is saved: distress before/after, `speech_detected`, `source_label`, `own_voice`, `threat`, whether vision was confident, which idea was suggested and its rating. The transcript is end-to-end encrypted on the phone before saving. Audio and images are never stored.
 
 ### Sound source (long press)
-1. The phone fetches the badge's last 15 seconds of sound (no photo), or uses its own mic.
-2. `POST /checkins/analyze` with audio only → `analyze_audio`, then `analyze_context` if there was speech.
-3. The screen shows the likely source and the words. There's no distress rating, and nothing is saved.
+1. The phone fetches the badge's last 15 seconds of sound, or uses its own mic. Unless the person turned off hold photos in badge settings, the phone also requests one badge frame.
+2. Audio goes to `POST /checkins/analyze` → `analyze_audio`, then `analyze_context` if there was speech. The photo goes through its own request to `analyze_vision`.
+3. The likely source and the words appear when audio analysis finishes. The photo description appears on the same screen when ready and covers what was in view at the hold. Nothing from this screen is saved.
 
 ### Quick log (from Home)
 1. Phone records up to 3 minutes. If speech to text is set up on the phone, Whisper runs there (`mobile/src/journal/transcriber.ts`) and nothing is sent. Otherwise it goes to `POST /journal/transcribe` → `transcribe_reflection`.

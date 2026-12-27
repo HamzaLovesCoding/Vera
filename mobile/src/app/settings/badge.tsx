@@ -15,6 +15,7 @@ export default function BadgeSettings() {
   const ble = useBadgeBle();
   const showSimulator = usePrefs((p) => p.showSimulator);
   const badgePhoto = usePrefs((p) => p.badgePhoto);
+  const badgeHoldPhoto = usePrefs((p) => p.badgeHoldPhoto);
   const update = usePrefs((p) => p.update);
   const connected = ble.status === 'connected';
   const waiting = ble.status === 'waiting';
@@ -80,6 +81,13 @@ export default function BadgeSettings() {
             label={S.badge.photoToggle}
             value={badgePhoto}
             onChange={(v) => update({ badgePhoto: v })}
+          />
+          <ToggleRow
+            grouped
+            icon="camera-outline"
+            label={S.badge.holdPhotoToggle}
+            value={badgeHoldPhoto}
+            onChange={(v) => update({ badgeHoldPhoto: v })}
           />
         </ListGroup>
       </Section>

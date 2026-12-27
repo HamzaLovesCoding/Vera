@@ -30,7 +30,6 @@ import type {
   CopingRating,
   CopingStrategy,
   CopingSuggestion,
-  VisionResult,
 } from '../api/types';
 import { takePressBadgeMedia, takePressSnapshot } from '../badge/actions';
 import { isNoisy, startCapture, stopCapture } from '../capture/audioBuffer';
@@ -41,11 +40,12 @@ import { vibrate } from '../feedback/haptics';
 import { type SpeakResult, speakIfEnabled, stopSpeaking } from '../feedback/speech';
 import { usePrefs } from '../store/prefs';
 import { Breathing, DEFAULT_BREATHING } from '../ui/Breathing';
-import { Body, Button, Card, Choice, DistressScale, Pill, Screen, Mark, Spinner, Title, ToggleRow } from '../ui/components';
+import { Body, Button, Card, Choice, DistressScale, Screen, Mark, Spinner, Title, ToggleRow } from '../ui/components';
 import { CopingCard } from '../ui/CopingCard';
 import { Grounding } from '../ui/Grounding';
 import { VeraMark } from '../ui/Logo';
 import { AudioResults, type AudioState, hapticFor, LOW_CONFIDENCE, spokenSummary } from '../ui/SoundResult';
+import { VisionResults, type VisionState } from '../ui/VisionResult';
 import { space } from '../ui/theme';
 
 // 1x1 grey JPEG, only sent when "placeholder photo" is on in Demo tools (simulators have no camera).
@@ -53,7 +53,6 @@ const PLACEHOLDER_JPEG =
   '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
 
 type Phase = 'before' | 'photo' | 'results' | 'breathing' | 'idea' | 'grounding' | 'idea_breathing' | 'helped' | 'after' | 'done' | 'saveFailed';
-type VisionState = { kind: 'none' } | { kind: 'checking' } | { kind: 'done'; vision: VisionResult | null };
 /** s is null when the coach is unreachable; s.strategy is null when nothing approved fits right now. */
 type CopingState = { kind: 'waiting' } | { kind: 'done'; s: CopingSuggestion | null; hour: number };
 // Strategies with their own step; the rest are done in the moment.
@@ -103,13 +102,13 @@ export default function CheckIn() {
       if (cancelled) return;
       const snapshot = takePressSnapshot();
       const badge = takePressBadgeMedia();
-      if (badge && prefs.badgePhoto) badgePhoto.current = 'pending';
-      const media = badge ? await badge : null;
+      if (badge?.jpegB64) badgePhoto.current = 'pending';
+      const [badgeWav, jpegB64] = await Promise.all([badge?.wav, badge?.jpegB64]);
       if (cancelled) return;
-      badgePhoto.current = media?.jpegB64 ? 'yes' : 'no';
-      setFromBadge({ sound: !!media?.wav, photo: !!media?.jpegB64 });
-      if (media?.jpegB64) void analyzeImage(media.jpegB64);
-      const wav = media?.wav ?? snapshot;
+      badgePhoto.current = jpegB64 ? 'yes' : 'no';
+      setFromBadge({ sound: !!badgeWav, photo: !!jpegB64 });
+      if (jpegB64) void analyzeImage(jpegB64);
+      const wav = badgeWav ?? snapshot;
       if (wav) {
         void analyzeAudio(wav);
         return;
@@ -397,7 +396,7 @@ export default function CheckIn() {
         <Title center>{S.checkin.resultsTitle}</Title>
       <AudioResults state={audio} fromBadge={fromBadge.sound} />
       {spoken === 'no_earbuds' ? <Body muted>{S.checkin.notReadAloud}</Body> : null}
-      <VisionResults state={vision} fromBadge={fromBadge.photo} />
+      <VisionResults state={vision} detail={fromBadge.photo ? S.badge.photoFromBadge : undefined} />
       <View style={{ gap: space.sm, marginTop: space.sm }}>
         <Button label={S.next} onPress={leaveResults} />
         <Button variant="quiet" label={S.checkin.toEnd} onPress={() => setPhase('after')} />
@@ -481,39 +480,6 @@ function PhotoStep({
       {unavailable && simulatedPhoto ? <Button label={S.checkin.takePhoto} onPress={() => onPhoto(PLACEHOLDER_JPEG)} /> : null}
       <Button variant="secondary" label={S.checkin.skipPhoto} onPress={onSkip} />
     </Screen>
-  );
-}
-
-function VisionResults({ state, fromBadge }: { state: VisionState; fromBadge: boolean }) {
-  if (state.kind === 'none') return null;
-  if (state.kind === 'checking')
-    return (
-      <Card icon="eye-outline" title={S.checkin.visionHeading}>
-        <Spinner label={S.checkin.checking} />
-      </Card>
-    );
-  const v = state.vision;
-  if (!v)
-    return (
-      <Card tone="sand" icon="eye-outline" title={S.checkin.visionHeading}>
-        <Body>{S.checkin.visionUnavailable}</Body>
-      </Card>
-    );
-  const unsure = v.confidence < LOW_CONFIDENCE || !v.models_agree;
-  return (
-    <Card tone={unsure ? 'sand' : 'surface'} icon="eye-outline" title={S.checkin.visionHeading}>
-      {unsure ? (
-        <>
-          <Pill label={S.checkin.visionUnsure} />
-          <Body muted>{S.checkin.visionUnsureDetail}</Body>
-        </>
-      ) : null}
-      <Body>{v.description}</Body>
-      {v.objects.length ? (
-        <Body muted>{`${S.checkin.visionSeen}: ${v.objects.map((o) => o.label).join(', ')}`}</Body>
-      ) : null}
-      {fromBadge ? <Body muted>{S.badge.photoFromBadge}</Body> : null}
-    </Card>
   );
 }
 

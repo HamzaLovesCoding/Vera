@@ -11,6 +11,7 @@ import { type Dose, dosesOn, type Medication, upNext } from '../../../meds/sched
 import { useMeds } from '../../../store/meds';
 import { useSession } from '../../../store/session';
 import {
+  Block,
   Body,
   Button,
   Card,
@@ -19,7 +20,6 @@ import {
   IconTile,
   ListGroup,
   ListRow,
-  Row,
   Screen,
   Spinner,
   styles as ui,
@@ -109,21 +109,6 @@ export default function MedicationPage() {
   );
 }
 
-/** One of the page's two parts. The heading is bold because it's what people scan for here. */
-function Block({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <View style={styles.block}>
-      <Row style={styles.blockHead}>
-        <Text style={styles.blockTitle} accessibilityRole="header">
-          {title}
-        </Text>
-        {right}
-      </Row>
-      {children}
-    </View>
-  );
-}
-
 function AddButton() {
   return (
     <Pressable
@@ -199,10 +184,6 @@ function MedRow({ med }: { med: Medication }) {
 }
 
 const styles = StyleSheet.create({
-  block: { gap: space.sm + 4, marginTop: space.sm },
-  // As tall as the Add button, so both headings sit the same distance above their list.
-  blockHead: { justifyContent: 'space-between', minHeight: 36, paddingHorizontal: space.xs },
-  blockTitle: { flex: 1, fontFamily: font.extrabold, fontSize: type.large + 3, color: colors.text, letterSpacing: -0.4 },
   progress: { fontFamily: font.semibold, fontSize: type.small, color: colors.muted, fontVariant: ['tabular-nums'] },
   add: {
     ...outline,

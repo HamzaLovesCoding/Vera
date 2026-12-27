@@ -172,7 +172,7 @@ Sharing now refreshes when the app opens, at most once an hour, because the char
 ### D47. Four icon tabs: Home, Journal, Trends, Medication
 The app uses Apple's own tab bar through Expo Router's native tabs, so it's real Liquid Glass on iOS 26 and later and a plain bar before that. It shows icons without labels and tucks away while someone scrolls down. VoiceOver still reads each name. Settings is not a tab: it opens from the gear on Home, with a back button. **Tradeoff:** labels are easier for a first-time user, and Apple recommends them. If people hesitate over the icons in testing, remove `hidden` from each label in `(tabs)/_layout.tsx`. **No dependencies added.**
 
-Trends is worked out on the phone in `mobile/src/journal/trends.ts` from the same data the journal shows. It counts and averages what the person logged over 7 days, 4 weeks or 12 weeks. It compares with the period before only when that whole period has data, and leaves a section out when there's too little to say (fewer than 3 ratings, or 3 days on each side for sleep). It never says one thing caused another.
+Trends is worked out on the phone in `mobile/src/journal/trends.ts` from the same data the journal shows. It compares with the period before only when that whole period has data, and leaves a pattern out when there's too little to say. It never says one thing caused another. What it shows, and what it leaves to the clinician, is in D55.
 
 ### D48. Medication reminders stay on the phone
 The list, the times and today's marks live in the phone's Keychain under the account they belong to. Nothing goes to Vera's server and clinicians can't see it. iOS delivers the reminders itself, so they work offline and with Vera closed. One notification covers everything due at the same time, and its text never mentions medication, because lock screens are read by other people. Vera doesn't say a dose was missed, count streaks or give advice about doses.
@@ -215,4 +215,23 @@ The badge is worn and the phone is in a pocket, so a flow that ends in "now tap 
 `npm run check:safety` tests the countdown and every way a press can cancel it or not. It hasn't been tried with a real badge and a locked iPhone, or with a real Twilio number.
 
 ### D53. A long press answers one question: where did that sound come from?
-Holding the badge for 2 seconds opens the sound source screen and nothing else: no distress rating, photo, breathing or saving. In a check-in the answer waits behind other steps, which is the wrong order for someone who only wants to know about a sound. The check-in still includes the sound result, from the same code (`mobile/src/ui/SoundResult.tsx`). Quick log lost its badge gesture and is now opened from Home. **Tradeoffs:** Quick log is harder to reach without the phone. Nothing is saved, so these checks don't show up in the journal, trends or clinician view. In our tests a TV with talking was called a person 31% of the time, so the screen says Vera can mix the two up.
+Holding the badge for 2 seconds opens the sound source screen and nothing else: no distress rating, photo (added later, D54), breathing or saving. In a check-in the answer waits behind other steps, which is the wrong order for someone who only wants to know about a sound. The check-in still includes the sound result, from the same code (`mobile/src/ui/SoundResult.tsx`). Quick log lost its badge gesture and is now opened from Home. **Tradeoffs:** Quick log is harder to reach without the phone. Nothing is saved, so these checks don't show up in the journal, trends or clinician view. In our tests a TV with talking was called a person 31% of the time, so the screen says Vera can mix the two up.
+
+### D54. A badge photo on a two-second hold
+The hold also captures one badge frame, on by default like the single press (D49-D51), with its own setting to turn it off. Someone asking where a sound came from also wants to know what is around them. The sound and photo are fetched and analyzed independently, so the sound result can appear as soon as it is ready. The photo describes the badge's field of view at the hold, while the audio covers a preceding window. Showing that timing helps avoid implying that a visible object or person caused the sound. The photo and both results are discarded.
+
+### D55. Trends is for the person; the dashboard is for the clinician
+Trends used to show much of what the clinician dashboard shows: ranked themes, every trigger, average distress before and after check-ins, all to one decimal. Now each number on it has to answer one of four questions:
+
+| Part | Question | Shown when |
+|---|---|---|
+| How you've been | How has it been lately? | Always. In the words of the rating scale, not decimals. "Higher" or "lower" needs half a step or more. Under the chart: how many reflections were rated calm or a little, and average sleep if Apple Health is shared. Both follow the column someone picks |
+| What's helped | What should I try? | An idea helped at least twice and more often than not. Check-ins: at least 3 rated, and lower more often than not |
+| Around harder moments | What can I plan around? | From 6 or more reflections rated moderate or higher: a time of day with 40% of them and clearly ahead, up to 2 situations in a third of them, and short nights if days after them were half a step higher (5 days on each side) |
+| Where sounds came from | What does the mic usually find? | From 5 check-ins where it picked up speech. The rows add up to that total, and "Vera wasn't sure" is one of them |
+
+The last three always cover 12 weeks, so they don't come and go when the chart's range changes.
+
+**Left to the dashboard:** themes and how they change, the full trigger list, before and after averages, ideas that didn't help, and heart and step data. A ranked list of someone's hardest experiences gives them nothing to act on. "Feeling watched" was also counted twice, as a theme and as a trigger, from the same words. Missed medication is left out for the reason in D48.
+
+**Tradeoffs:** the person sees less than their clinician does, so the sharing screen and the access log now name what clinicians see instead of calling it "trends". The thresholds are judgement calls, not clinically validated. If distress was lower after short nights, the page doesn't say so, because it could read as a reason to sleep less. **No dependencies added.**

@@ -7,8 +7,10 @@ export type Prefs = {
   showSimulator: boolean;
   /** Which side of the header the 988 button sits on. Comparing both is a design choice still open. */
   crisisButtonSide: 'left' | 'right';
-  /** The badge takes one photo when pressed (needs a badge with a camera). On until the user turns it off. */
+  /** The badge takes one photo on a single press (needs a badge with a camera). */
   badgePhoto: boolean;
+  /** The same for a two-second hold, shown next to the sound result. */
+  badgeHoldPhoto: boolean;
   // Demo tools: only affect the mock ML (USE_MOCK_ML=true on the server).
   mockAudio: string | null;
   mockVision: string | null;
@@ -28,6 +30,7 @@ const DEFAULTS: Prefs = {
   showSimulator: true,
   crisisButtonSide: 'right',
   badgePhoto: true,
+  badgeHoldPhoto: true,
   mockAudio: null,
   mockVision: null,
   mockReflection: null,

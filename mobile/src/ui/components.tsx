@@ -186,6 +186,24 @@ export function Section({ title, footer, children }: { title?: string; footer?: 
   );
 }
 
+/** One of a page's main parts. The heading is large because it's what people scan for; `detail` is the one line that explains it. */
+export function Block({ title, detail, right, children }: { title: string; detail?: string; right?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <View style={styles.block}>
+      <View style={{ paddingHorizontal: space.xs }}>
+        <Row style={styles.blockHead}>
+          <Text style={styles.blockTitle} accessibilityRole="header">
+            {title}
+          </Text>
+          {right}
+        </Row>
+        {detail ? <Text style={styles.hint}>{detail}</Text> : null}
+      </View>
+      {children}
+    </View>
+  );
+}
+
 export function Body({
   children,
   muted,
@@ -665,6 +683,10 @@ export const styles = StyleSheet.create({
     lineHeight: type.tiny * 1.45,
     marginHorizontal: space.md,
   },
+  block: { gap: space.sm + 4, marginTop: space.sm },
+  // As tall as a small button, so headings sit the same distance above their list with or without one.
+  blockHead: { justifyContent: 'space-between', minHeight: 36 },
+  blockTitle: { flex: 1, fontFamily: font.extrabold, fontSize: type.large + 3, color: colors.text, letterSpacing: -0.4 },
   cardTitle: { fontFamily: font.bold, fontSize: type.body + 1, color: colors.text, flex: 1 },
   body: { fontFamily: font.medium, fontSize: type.body, color: colors.text, lineHeight: type.body * 1.45 },
   muted: { color: colors.muted },

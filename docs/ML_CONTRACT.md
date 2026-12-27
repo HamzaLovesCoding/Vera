@@ -147,7 +147,7 @@ Response
 | Field | Type | Notes |
 |---|---|---|
 | `type` | `voice` \| `vision` \| `misreading` \| `other` | `misreading` = misreading what someone said or meant |
-| `theme` | string | Short phrase, lowercase, reused across entries so trends group well. Keep a stable vocabulary (`commanding voice`, `commenting voice`, `hearing my name`, `feeling watched or talked about`...): the patient app and dashboard track how theme counts change over time, which only works if the same experience gets the same label. |
+| `theme` | string | Short phrase, lowercase, reused across entries so trends group well. Keep a stable vocabulary (`commanding voice`, `commenting voice`, `hearing my name`, `feeling watched or talked about`...): the dashboard tracks how theme counts change over time, which only works if the same experience gets the same label. |
 | `distress` | int 1–5 | A suggestion; the user's own rating overrides it |
 | `triggers` | string[] | Short, reusable labels (`poor sleep`, `crowded place`, `work stress`...) |
 | `risk_flag` | bool | **True if the text suggests risk of self-harm or suicide.** The app immediately shows a calm screen with 988 and the trusted contact. Prefer false positives over false negatives. Never diagnose. |

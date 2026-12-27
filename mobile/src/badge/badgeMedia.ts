@@ -20,7 +20,10 @@ import { badgeConnected, readBadgeMedia, useBadgeBle } from './ble';
 
 const TIMEOUT_MS = 4000;
 
-export type BadgeMedia = { wav: Uint8Array | null; jpegB64: string | null };
+export type BadgeMedia = {
+  wav: Promise<Uint8Array | null>;
+  jpegB64: Promise<string | null> | null;
+};
 
 /** Where to fetch from: the connected badge, or the demo tools' pretend badge (simulators have no Bluetooth). */
 async function source(): Promise<{ url: string; token: string; key: Uint8Array | null } | null> {
@@ -76,17 +79,19 @@ export async function checkBadgeMedia() {
   if (badgeConnected()) useBadgeBle.setState({ media });
 }
 
-/** null when there's no badge to ask or it answered with nothing; then the phone's own mic and camera are used. */
-export async function fetchBadgeMedia(wantPhoto: boolean): Promise<BadgeMedia | null> {
-  const src = await source();
-  if (!src?.key) return null;
-  const key = src.key;
-  const [wav, jpeg] = await Promise.all([
-    get(`${src.url}/room_audio`, src.token).then((b) => open(b, 'room_audio', key)),
-    wantPhoto ? get(`${src.url}/frame`, src.token).then((b) => open(b, 'frame', key)) : Promise.resolve(null),
-  ]);
-  // A WAV header alone is 44 bytes: under ~0.5 s of sound isn't worth sending.
-  const usableWav = wav && wav.length > 44 + 16000 ? wav : null;
-  if (!usableWav && !jpeg) return null;
-  return { wav: usableWav, jpegB64: jpeg ? b64Standard(jpeg) : null };
+/** Share one badge lookup so the audio and optional frame can arrive independently. */
+export function fetchBadgeMedia(wantPhoto: boolean): BadgeMedia {
+  const badge = source().catch(() => null);
+  const wav = badge.then(async (src) => {
+    if (!src?.key) return null;
+    const audio = open(await get(`${src.url}/room_audio`, src.token), 'room_audio', src.key);
+    // A WAV header alone is 44 bytes: under ~0.5 s of sound isn't worth sending.
+    return audio && audio.length > 44 + 16000 ? audio : null;
+  });
+  const jpegB64 = wantPhoto ? badge.then(async (src) => {
+    if (!src?.key) return null;
+    const jpeg = open(await get(`${src.url}/frame`, src.token), 'frame', src.key);
+    return jpeg ? b64Standard(jpeg) : null;
+  }) : null;
+  return { wav, jpegB64 };
 }

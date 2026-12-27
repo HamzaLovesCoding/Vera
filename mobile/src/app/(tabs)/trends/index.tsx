@@ -1,26 +1,75 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { api } from '../../../api/client';
-import type { CheckIn, Entry, HealthDay } from '../../../api/types';
+import type { CheckIn, CopingStrategy, Entry, HealthDay } from '../../../api/types';
 import { S } from '../../../copy/strings';
 import { capital } from '../../../journal/display';
-import { compare, type Count, leader, type Range, SHORT_NIGHT_HOURS, trends, type Trends } from '../../../journal/trends';
+import { distress, during, harder, helped, type PartOfDay, type Range, SHORT_NIGHT_HOURS, type SoundSource, sounds } from '../../../journal/trends';
 import { useSession } from '../../../store/session';
-import { BarRow, Figure, RatingChart } from '../../../ui/charts';
-import { Body, Button, Card, ErrorText, ListGroup, ListRow, Screen, Section, Spinner, styles as ui, SyntheticNote, Tabs } from '../../../ui/components';
+import { Figure, RatingChart, Stat } from '../../../ui/charts';
+import {
+  Block,
+  Body,
+  Button,
+  Card,
+  ErrorText,
+  Heading,
+  type IconName,
+  IconTile,
+  ListGroup,
+  ListRow,
+  Screen,
+  Spinner,
+  SyntheticNote,
+  Tabs,
+} from '../../../ui/components';
 import { colors, space } from '../../../ui/theme';
 
-type Data = { entries: Entry[]; checkins: CheckIn[]; health: HealthDay[] };
+type Data = { entries: Entry[]; checkins: CheckIn[]; health: HealthDay[]; at: Date };
 const RANGES: Range[] = [7, 28, 84];
 
+const IDEA_ICON: Record<CopingStrategy, IconName> = {
+  breathe_more: 'leaf-outline',
+  hum: 'musical-note-outline',
+  grounding: 'eye-outline',
+  music: 'headset-outline',
+  reach_out: 'chatbubble-outline',
+  postpone: 'time-outline',
+  check_reminder: 'ear-outline',
+};
+const PART_ICON: Record<PartOfDay, IconName> = {
+  morning: 'partly-sunny-outline',
+  afternoon: 'sunny-outline',
+  evening: 'cloudy-night-outline',
+  night: 'moon-outline',
+};
+
+const SOURCE_ICON: Record<SoundSource, IconName> = {
+  device: 'tv-outline',
+  person: 'people-outline',
+  own: 'mic-outline',
+  unsure: 'help-circle-outline',
+};
+const SITUATION_ICON: Record<string, IconName> = {
+  'poor sleep': 'bed-outline',
+  'crowded place': 'people-outline',
+  'work stress': 'briefcase-outline',
+  'loud noise': 'volume-high-outline',
+  conflict: 'chatbubbles-outline',
+  'being alone': 'person-outline',
+  caffeine: 'cafe-outline',
+};
+
+/**
+ * Four questions the person might have: how have I been, what helps me, what tends to be going on when it's harder, and
+ * where the sounds I checked came from. What a clinician needs is on the dashboard (docs/DECISIONS.md D55).
+ */
 export default function TrendsPage() {
   const user = useSession((s) => s.user);
   const sharesHealth = !!user?.health_sharing_enabled;
-  const [range, setRange] = useState<Range>(28);
   const [data, setData] = useState<Data | null>(null);
-  const [loadedAt, setLoadedAt] = useState(0);
   const [error, setError] = useState(false);
 
   const load = useCallback(() => {
@@ -30,15 +79,12 @@ export default function TrendsPage() {
       sharesHealth ? api.get<HealthDay[]>('/health/daily') : [],
     ])
       .then(([entries, checkins, health]) => {
-        setData({ entries, checkins, health });
-        setLoadedAt(Date.now());
+        setData({ entries, checkins, health, at: new Date() });
         setError(false);
       })
       .catch(() => setError(true));
   }, [sharesHealth]);
   useFocusEffect(load);
-
-  const t = useMemo(() => (data ? trends(data, range, new Date(loadedAt)) : null), [data, range, loadedAt]);
 
   if (error)
     return (
@@ -53,157 +99,164 @@ export default function TrendsPage() {
         />
       </Screen>
     );
-  if (!data || !t) return <Screen inTab><Spinner /></Screen>;
+  if (!data) return <Screen inTab><Spinner /></Screen>;
 
-  const nothing = !t.distress.n && !t.checkins && !t.coping.length;
   return (
     <Screen inTab>
-      <Tabs value={`${range}`} onChange={(v) => setRange(Number(v) as Range)} tabs={RANGES.map((r) => ({ value: `${r}`, label: S.trends.ranges[r] }))} />
-      {nothing ? <Body muted>{data.entries.length ? S.trends.emptyRange : S.trends.empty}</Body> : null}
-      {/* Remounting drops the selected column, which means nothing in another range. */}
-      {t.distress.n ? <Distress key={range} t={t} range={range} /> : null}
-      <TimeOfDay t={t} />
-      <Counts title={S.trends.themes} rows={t.themes} range={range} />
-      <Counts title={S.trends.triggers} rows={t.triggers} range={range} />
-      <CheckIns t={t} />
-      <Sleep t={t} />
-      {sharesHealth ? null : (
-        <Section title={S.trends.sleep}>
-          <ListGroup>
-            <ListRow icon="heart-outline" title={S.trends.addHealth} subtitle={S.trends.addHealthSub} onPress={() => router.push('/settings/health')} />
-          </ListGroup>
-        </Section>
+      {data.entries.length || data.checkins.length ? (
+        <>
+          <Been data={data} />
+          <Helped data={data} />
+          <Harder data={data} sharesHealth={sharesHealth} />
+          <Sounds data={data} />
+        </>
+      ) : (
+        <Card style={{ gap: space.md }}>
+          <IconTile name="stats-chart-outline" />
+          <View style={{ gap: space.xs }}>
+            <Heading>{S.trends.emptyTitle}</Heading>
+            <Body muted>{S.trends.empty}</Body>
+          </View>
+          <Button label={S.home.quickLog} onPress={() => router.push('/quicklog')} />
+        </Card>
       )}
       {user?.is_synthetic ? <SyntheticNote /> : null}
     </Screen>
   );
 }
 
-/** The page's headline: one number, how it compares, and the days behind it. */
-function Distress({ t, range }: { t: Trends; range: Range }) {
-  const [selected, setSelected] = useState<number | null>(null);
-  const { avg, n, before, buckets } = t.distress;
-  const picked = selected == null ? null : buckets[selected];
-  const day = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const when = (b: (typeof buckets)[number]) =>
-    range === 84 ? S.trends.weekOf(day(b.from)) : b.from.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+/** Ratings go back into the words people tap when they give them. */
+const level = (rating: number) => S.distress.short[Math.round(rating) - 1];
+const LEVELS = [1, 3, 5].map((at) => ({ at, label: level(at) }));
 
+function Been({ data }: { data: Data }) {
+  const [range, setRange] = useState<Range>(28);
+  const [selected, setSelected] = useState<number | null>(null);
+  const { avg, n, change, buckets } = useMemo(() => distress(data.entries, range, data.at), [data, range]);
+
+  const day = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const picked = selected == null ? null : buckets[selected];
   const value = picked ? picked.avg : avg;
-  const change = before == null || avg == null ? null : compare(avg, before);
-  const label = picked ? when(picked) : S.trends.averageOf(S.trends.reflections(n));
+  const label = !picked
+    ? S.trends.average
+    : range === 7
+      ? picked.from.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
+      : S.trends.weekOf(day(picked.from));
   // Always one line, so the chart doesn't jump under the finger.
   const detail = picked
     ? picked.n
-      ? S.trends.reflections(picked.n)
+      ? S.trends.from(S.trends.reflections(picked.n))
       : ' '
     : change
-      ? S.trends.change[change.dir](change.by, S.trends.before[range])
-      : S.trends.since(day(buckets[0].from));
+      ? S.trends.change[change](S.trends.ranges[range])
+      : n
+        ? S.trends.from(S.trends.reflections(n))
+        : range === 84
+          ? ' '
+          : S.trends.tryLonger;
+  const { from, to } = picked ?? { from: buckets[0].from, to: buckets[buckets.length - 1].to };
+  const totals = useMemo(() => during(data.entries, data.health, from, to), [data, from, to]);
+  const shown = value == null ? S.trends.nothingLogged : level(value);
 
   return (
-    <Section title={S.trends.distress} footer={S.trends.distressFooter}>
+    <Block title={S.trends.been} detail={S.trends.beenDetail}>
       <Card style={{ gap: space.lg }}>
-        <Figure
-          label={label}
-          value={value == null ? S.trends.nothingLogged : value.toFixed(1)}
-          unit={value == null ? undefined : S.trends.outOf5}
-          detail={detail}
+        <Tabs
+          value={`${range}`}
+          onChange={(v) => {
+            setRange(Number(v) as Range);
+            // The same column is a different day or week in another range.
+            setSelected(null);
+          }}
+          tabs={RANGES.map((r) => ({ value: `${r}`, label: S.trends.ranges[r] }))}
         />
+        <Figure label={label} value={shown} detail={detail} />
         <RatingChart
-          columns={buckets.map((b) => ({ value: b.avg, tick: range === 7 ? b.from.toLocaleDateString(undefined, { weekday: 'short' }) : undefined }))}
+          columns={buckets.map((b) => ({
+            value: b.avg,
+            tick: range === 7 ? b.from.toLocaleDateString(undefined, { weekday: 'narrow' }) : range === 28 ? day(b.from) : undefined,
+          }))}
+          levels={LEVELS}
           selected={selected}
           onSelect={setSelected}
           start={day(buckets[0].from)}
           end={range === 84 ? S.trends.thisWeek : S.trends.today}
           accessibilityLabel={S.trends.chartLabel}
-          accessibilityValue={[label, value == null ? S.trends.nothingLogged : `${value.toFixed(1)}${S.trends.outOf5}`, detail.trim()].filter(Boolean).join('. ')}
+          accessibilityValue={[label, shown, detail.trim()].filter(Boolean).join('. ')}
         />
+        {/* These follow the chart, so picking a week shows that week's. */}
+        <View style={styles.stats}>
+          <Stat value={totals.n ? S.trends.calmerOf(totals.calmer, totals.n) : S.trends.none} label={S.trends.calmer} />
+          {data.health.length ? <Stat value={totals.sleep == null ? S.trends.none : S.trends.sleepTime(totals.sleep)} label={S.trends.sleep} /> : null}
+        </View>
       </Card>
-    </Section>
+    </Block>
   );
 }
 
-function TimeOfDay({ t }: { t: Trends }) {
-  const most = leader(t.time);
-  if (t.distress.n < 3) return null;
-  const max = Math.max(...t.time.map((x) => x.n));
+function Helped({ data }: { data: Data }) {
+  const { checkins, ideas } = useMemo(() => helped(data.checkins, data.at), [data]);
+  if (!checkins && !ideas.length) return null;
   return (
-    <Section title={S.trends.time} footer={most ? S.trends.mostOften[most.part] : undefined}>
-      <Card style={styles.bars}>
-        {t.time.map((x) => (
-          <BarRow key={x.part} label={S.trends.parts[x.part]} value={x.n} max={max} shown={`${x.n}`} />
-        ))}
-      </Card>
-    </Section>
-  );
-}
-
-function Counts({ title, rows, range }: { title: string; rows: Count[]; range: Range }) {
-  if (!rows.length) return null;
-  const compared = rows.some((r) => r.before != null);
-  return (
-    <Section title={title} footer={compared ? S.trends.comparedWith(S.trends.before[range]) : undefined}>
-      <Card style={styles.bars}>
-        {rows.map((r) => (
-          <BarRow
-            key={r.label}
-            label={capital(r.label)}
-            value={r.n}
-            max={rows[0].n}
-            shown={`${r.n}`}
-            sub={r.before == null ? undefined : S.trends.countChange(r.n, r.before)}
+    <Block title={S.trends.helped} detail={S.trends.helpedDetail}>
+      <ListGroup>
+        {ideas.map((i) => (
+          <ListRow
+            key={i.strategy}
+            strong
+            icon={IDEA_ICON[i.strategy]}
+            title={S.coping.strategies[i.strategy].title}
+            subtitle={S.trends.ideaDetail(i.helped, i.tried)}
           />
         ))}
-      </Card>
-    </Section>
+        {checkins ? (
+          <ListRow strong icon="scan-outline" title={S.trends.checkingIn} subtitle={S.trends.checkingInDetail(checkins.lower, checkins.n)} />
+        ) : null}
+      </ListGroup>
+    </Block>
   );
 }
 
-function CheckIns({ t }: { t: Trends }) {
+function Harder({ data, sharesHealth }: { data: Data; sharesHealth: boolean }) {
+  const { n, time, situations, shortNights } = useMemo(() => harder(data.entries, data.health, data.at), [data]);
+  // On its own, the Apple Health row would sit under a heading about patterns that aren't there yet.
+  if (!time && !situations.length && !shortNights) return null;
   return (
-    <>
-      {t.checkins ? (
-        <Section title={S.trends.checkins} footer={S.trends.checkinsFooter(t.checkins.n)}>
-          <Card style={styles.bars}>
-            <Rating label={S.trends.beforeCheckin} value={t.checkins.before} color={colors.faint} />
-            <Rating label={S.trends.afterCheckin} value={t.checkins.after} />
-          </Card>
-        </Section>
-      ) : null}
-      {t.coping.length ? (
-        <Section title={S.trends.coping} footer={S.trends.copingFooter}>
-          <ListGroup plain>
-            {t.coping.map((c) => (
-              <ListRow
-                key={c.strategy}
-                title={S.coping.strategies[c.strategy].title}
-                right={<Text style={ui.hint}>{S.trends.helped(c.helped, c.tried)}</Text>}
-              />
-            ))}
-          </ListGroup>
-        </Section>
-      ) : null}
-    </>
+    <Block title={S.trends.harder} detail={S.trends.harderDetail}>
+      <ListGroup>
+        {time ? <ListRow strong icon={PART_ICON[time.part]} title={S.trends.parts[time.part]} subtitle={S.trends.timeDetail(time.n, n)} /> : null}
+        {situations.map((s) => (
+          <ListRow
+            key={s.label}
+            strong
+            icon={SITUATION_ICON[s.label] ?? 'bookmark-outline'}
+            title={S.trends.situations[s.label] ?? capital(s.label)}
+            subtitle={S.trends.situationDetail(s.n, n)}
+          />
+        ))}
+        {shortNights ? <ListRow strong icon="bed-outline" title={S.trends.shortNights} subtitle={S.trends.shortNightsDetail(SHORT_NIGHT_HOURS)} /> : null}
+        {sharesHealth ? null : (
+          <ListRow strong icon="heart-outline" title={S.trends.addHealth} subtitle={S.trends.addHealthSub} onPress={() => router.push('/settings/health')} />
+        )}
+      </ListGroup>
+    </Block>
   );
 }
 
-function Sleep({ t }: { t: Trends }) {
-  if (!t.sleep) return null;
+function Sounds({ data }: { data: Data }) {
+  const found = useMemo(() => sounds(data.checkins, data.at), [data]);
+  if (!found) return null;
   return (
-    <Section title={S.trends.sleep} footer={S.trends.sleepFooter(t.sleep.shortDays + t.sleep.otherDays)}>
-      <Card style={styles.bars}>
-        <Rating label={S.trends.shortNight(SHORT_NIGHT_HOURS)} value={t.sleep.short} />
-        <Rating label={S.trends.otherNight(SHORT_NIGHT_HOURS)} value={t.sleep.other} color={colors.faint} />
-      </Card>
-    </Section>
+    <Block title={S.trends.sounds} detail={S.trends.soundsDetail}>
+      <ListGroup>
+        {found.sources.map((s) => (
+          <ListRow key={s.source} strong icon={SOURCE_ICON[s.source]} title={S.trends.soundSources[s.source]} subtitle={S.trends.soundTimes(s.n, found.n)} />
+        ))}
+      </ListGroup>
+    </Block>
   );
-}
-
-function Rating({ label, value, color }: { label: string; value: number; color?: string }) {
-  const shown = value.toFixed(1);
-  return <BarRow label={label} value={value} max={5} shown={shown} color={color} accessibilityLabel={`${label}. ${shown}${S.trends.outOf5}`} />;
 }
 
 const styles = StyleSheet.create({
-  bars: { gap: space.md + 2 },
+  stats: { flexDirection: 'row', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingTop: space.md },
 });
