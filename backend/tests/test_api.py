@@ -392,7 +392,12 @@ def test_entries_reach_insights_on_the_patients_own_calendar_day(patient, clinic
     expected = day if offset else day + timedelta(days=1)
     assert sent[0].entries[0].at.date() == expected and sent[0].checkins[0].at.date() == expected
     assert sent[0].entries[0].at == nine_pm
-    assert "utc_offset_min" not in clinician.get(f"/clinician/patients/{patient.id}/summary").json()["health"][0]
+    summary = clinician.get(f"/clinician/patients/{patient.id}/summary").json()
+    assert "utc_offset_min" not in summary["health"][0]
+    # The dashboard reads the hour straight from the text, so 9 pm has to arrive as 21, or be marked as unknown.
+    assert summary["time_zone_known"] is bool(offset)
+    assert datetime.fromisoformat(summary["entries"][0]["at"]) == nine_pm
+    assert summary["entries"][0]["at"][11:13] == ("21" if offset else "05")
 
 
 def test_analysis_off_clears_cached_insights(patient, clinician):

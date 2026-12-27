@@ -21,22 +21,16 @@ import { decryptText, openEnvelope } from "@/lib/e2e";
 import { fmtDateTime, weekStart } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { Insights, Reflection, Summary } from "@/lib/types";
+import { axis, GRID, legend, tooltip } from "./chartStyle";
 import { ToolkitCard, WhatHelped } from "./CopingCards";
 import { HealthCard } from "./HealthCard";
 import { VeraMark } from "./Logo";
+import { DistressCard, HARDER_FROM, SleepDistressCard, SoundsCard, TimeOfDayCard } from "./PatternCards";
 import { Button, Card, Notice, SyntheticBadge } from "./ui";
 
 // Voice leads in the accent; the other types are the logo's lighter tones and a
 // neutral, so neighbours differ in lightness as well as hue (no red).
 const TYPE_COLORS: Record<string, string> = { voice: "#41598a", vision: "#a99ddf", misreading: "#9cc4b6", other: "#cfd6dc" };
-const GRID = "rgb(31 42 58 / 0.07)";
-const TICK = { fill: "#6b7684", fontSize: 12 };
-const axis = { tick: TICK, axisLine: false, tickLine: false } as const;
-const tooltip = {
-  contentStyle: { borderRadius: 10, border: "1px solid rgb(31 42 58 / 0.12)", boxShadow: "0 1px 2px rgb(27 36 53 / 0.05)", fontSize: 13 },
-  cursor: { fill: "rgb(31 42 58 / 0.04)" },
-} as const;
-const legend = { iconType: "circle" as const, iconSize: 8, wrapperStyle: { fontSize: 13, color: "#556273", paddingTop: 8 } };
 
 const label = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
@@ -140,6 +134,7 @@ export function PatientView() {
         vision: es.filter((e) => e.type === "vision").length,
         other: es.filter((e) => e.type === "other").length,
         sleep: avg(sleepByWeek.get(w) ?? []),
+        distress: avg(es.map((e) => e.distress)),
       };
     });
 
@@ -155,9 +150,13 @@ export function PatientView() {
       })
       .filter((x) => x.n > 0);
 
-    const trig = new Map<string, number>();
-    summary.entries.forEach((e) => e.triggers.forEach((t) => trig.set(t, (trig.get(t) ?? 0) + 1)));
-    const triggers = [...trig.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([trigger, count]) => ({ trigger, count }));
+    const trig = new Map<string, { count: number; harder: number }>();
+    for (const e of summary.entries)
+      for (const t of new Set(e.triggers)) {
+        const c = trig.get(t) ?? { count: 0, harder: 0 };
+        trig.set(t, { count: c.count + 1, harder: c.harder + (e.distress >= HARDER_FROM ? 1 : 0) });
+      }
+    const triggers = [...trig.entries()].map(([trigger, c]) => ({ trigger, ...c })).sort((a, b) => b.count - a.count);
 
     // Themes as a table: the window split in two halves, so a shift reads as a plain count.
     const half = Math.floor(summary.window_days / 2);
@@ -171,12 +170,13 @@ export function PatientView() {
     }
     const themes = [...themeCounts.entries()]
       .map(([theme, c]) => ({ theme, ...c }))
-      .sort((a, b) => b.recent + b.earlier - (a.recent + a.earlier))
-      .slice(0, 6);
+      .sort((a, b) => b.recent + b.earlier - (a.recent + a.earlier));
 
     const rated = summary.checkins.filter((c) => c.distress_before && c.distress_after);
     const change = rated.length ? rated.reduce((a, c) => a + (c.distress_after! - c.distress_before!), 0) / rated.length : null;
-    return { episodes, beforeAfter, triggers, themes, half, change, hasSleep: sleepByWeek.size > 0 };
+    const by = (sign: number) => rated.filter((c) => Math.sign(c.distress_after! - c.distress_before!) === sign).length;
+    const after = { lower: by(-1), same: by(0), higher: by(1) };
+    return { episodes, beforeAfter, triggers, themes, half, cut, change, after, hasSleep: sleepByWeek.size > 0 };
   }, [summary]);
 
   if (revoked) {
@@ -288,11 +288,19 @@ export function PatientView() {
         </div>
       </Card>
 
+      <div className="grid lg:grid-cols-[3fr_2fr] gap-6">
+        <DistressCard summary={summary} weeks={charts.episodes} half={charts.half} cut={charts.cut} />
+        <TimeOfDayCard summary={summary} />
+      </div>
+
       <HealthCard days={summary.health} sharing={summary.patient.health_sharing_enabled} />
 
       <div className="grid lg:grid-cols-[3fr_2fr] gap-6">
         <Card title={C.beforeAfter} help={C.beforeAfterHelp}>
           <p className="text-sm font-semibold tabular-nums mb-2">{C.avgChange(charts.change)}</p>
+          {charts.change == null ? null : (
+            <p className="text-sm text-muted tabular-nums mb-2">{C.afterCounts(charts.after.lower, charts.after.same, charts.after.higher)}</p>
+          )}
           {charts.beforeAfter.length ? (
             <div className="h-56" role="img" aria-label={C.beforeAfter}>
               <ResponsiveContainer>
@@ -319,7 +327,7 @@ export function PatientView() {
                 <li key={t.trigger} className="flex flex-col gap-1">
                   <div className="flex justify-between gap-4 text-sm">
                     <span>{t.trigger}</span>
-                    <span className="text-muted tabular-nums">{t.count}</span>
+                    <span className="text-muted tabular-nums whitespace-nowrap">{C.triggerCount(t.count, t.harder)}</span>
                   </div>
                   <div className="h-1.5 rounded-full bg-surface-alt overflow-hidden" aria-hidden>
                     <div className="h-full rounded-full bg-overlap" style={{ width: `${(t.count / maxTrigger) * 100}%` }} />
@@ -331,6 +339,11 @@ export function PatientView() {
             <p className="text-muted">{C.noTriggers}</p>
           )}
         </Card>
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-6">
+        <SoundsCard checkins={summary.checkins} />
+        <SleepDistressCard summary={summary} />
       </div>
 
       <Card title={C.themes} help={C.themesHelp(charts.half)}>

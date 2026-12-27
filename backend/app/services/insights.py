@@ -13,7 +13,7 @@ def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def _health_rows(db: Session, patient: User, days: int) -> list:
+def health_rows(db: Session, patient: User, days: int) -> list:
     if not patient.health_sharing_enabled:
         return []
     since = (datetime.now(timezone.utc) - timedelta(days=days)).date()
@@ -25,7 +25,11 @@ def _health_rows(db: Session, patient: User, days: int) -> list:
     )
 
 
-def _in_patient_time(at: datetime, offsets: Dict[date, int]) -> datetime:
+def utc_offsets(health: list) -> Dict[date, int]:
+    return {h.day: h.metrics["utc_offset_min"] for h in health if h.metrics.get("utc_offset_min") is not None}
+
+
+def in_patient_time(at: datetime, offsets: Dict[date, int]) -> datetime:
     """The insights service matches entries to health days by calendar date. In UTC, a 9 pm entry in
     California is already tomorrow and would be compared with the wrong night's sleep. Days synced
     before the phone sent its time zone have no offset; without any, times stay in UTC."""
@@ -55,14 +59,14 @@ def build_input(db: Session, patient: User, days: int = 60) -> ml_client.Insight
         .all()
     )
 
-    health = _health_rows(db, patient, days)
-    offsets = {h.day: h.metrics["utc_offset_min"] for h in health if h.metrics.get("utc_offset_min") is not None}
+    health = health_rows(db, patient, days)
+    offsets = utc_offsets(health)
 
     return ml_client.InsightsInput(
         window_days=days,
         checkins=[
             ml_client.InsightsCheckIn(
-                at=_in_patient_time(c.created_at, offsets),
+                at=in_patient_time(c.created_at, offsets),
                 distress_before=c.data.get("distress_before"),
                 distress_after=c.data.get("distress_after"),
                 speech_detected=c.data.get("speech_detected"),
@@ -72,7 +76,7 @@ def build_input(db: Session, patient: User, days: int = 60) -> ml_client.Insight
         ],
         entries=[
             ml_client.InsightsEntry(
-                at=_in_patient_time(e.occurred_at, offsets),
+                at=in_patient_time(e.occurred_at, offsets),
                 type=e.fields["type"],
                 theme=e.fields["theme"],
                 distress=e.fields["distress"],
@@ -93,7 +97,7 @@ def _coping(c: CheckIn, offsets: Dict[date, int]) -> ml_client.InsightsCoping:
     cp = c.data["coping"]
     x = cp.get("x") or []
     return ml_client.InsightsCoping(
-        at=_in_patient_time(c.created_at, offsets),
+        at=in_patient_time(c.created_at, offsets),
         strategy=cp["strategy"],
         rating=cp.get("rating"),
         hour=cp.get("hour"),

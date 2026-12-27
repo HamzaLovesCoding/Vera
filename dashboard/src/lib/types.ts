@@ -29,6 +29,8 @@ export type HealthDay = { day: string; sleep_hours?: number | null; resting_hr?:
 export type Summary = {
   patient: { id: string; name: string; is_synthetic: boolean; analysis_enabled: boolean; health_sharing_enabled: boolean };
   window_days: number;
+  /** True when entry and check-in times are in the patient's own time zone. */
+  time_zone_known?: boolean;
   checkins: SummaryCheckIn[];
   entries: SummaryEntry[];
   health: HealthDay[];

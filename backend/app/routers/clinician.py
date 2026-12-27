@@ -13,7 +13,7 @@ from ..db import get_db
 from ..models import AccessGrant, AuditEvent, CheckIn, InsightsCache, JournalEntry, User, utcnow
 from ..schemas import ToolkitIn
 from ..security import active_grant_or_403, require_clinician
-from ..services.insights import build_input
+from ..services.insights import build_input, health_rows, in_patient_time, utc_offsets
 from .coping import load_profile, locked_profile, save_profile
 
 router = APIRouter(prefix="/clinician", tags=["clinician"])
@@ -78,6 +78,7 @@ def summary(
 ) -> Dict[str, Any]:
     p = _patient(db, user, patient_id, "summary")
     data = build_input(db, p, days)
+    offsets = utc_offsets(health_rows(db, p, days))
     entries = (
         db.query(JournalEntry).filter_by(patient_id=p.id).order_by(JournalEntry.occurred_at).all()
     )
@@ -91,11 +92,13 @@ def summary(
             "health_sharing_enabled": p.health_sharing_enabled,
         },
         "window_days": days,
+        # Without one, times are in UTC and the dashboard has to say it is guessing the hour.
+        "time_zone_known": bool(offsets),
         "checkins": [c.model_dump(mode="json") for c in data.checkins],
         "entries": [
             {
                 "id": e.id,
-                "at": _aware(e.occurred_at).isoformat(),
+                "at": in_patient_time(e.occurred_at, offsets).isoformat(),
                 "type": e.fields["type"],
                 "theme": e.fields["theme"],
                 "distress": e.fields["distress"],
