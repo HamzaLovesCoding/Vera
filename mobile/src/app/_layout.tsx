@@ -23,11 +23,13 @@ import { S } from '../copy/strings';
 import { ready } from '../crypto/e2e';
 import { syncHealthIfStale } from '../health/healthkit';
 import { refreshModelStatus } from '../journal/transcriber';
+import { useLock } from '../store/lock';
 import { useMeds } from '../store/meds';
 import { usePrefs } from '../store/prefs';
 import { useSession } from '../store/session';
 import { Body, Screen } from '../ui/components';
 import { useHeaderOptions } from '../ui/header';
+import { LockScreen } from '../ui/LockScreen';
 import { VeraMark } from '../ui/Logo';
 import { space } from '../ui/theme';
 
@@ -105,7 +107,11 @@ export default function RootLayout() {
     void (async () => {
       try {
         await ready();
-        await Promise.all([hydrate(), loadPrefs()]);
+        await hydrate();
+        // Before the first page shows, so a locked journal never flashes past.
+        const userId = useSession.getState().user?.id;
+        if (userId) await useLock.getState().load(userId);
+        await loadPrefs();
       } catch {
         // If the Keychain can't be read, start signed out rather than hang on the
         // loading screen; the crisis line must stay reachable.
@@ -167,6 +173,7 @@ export default function RootLayout() {
               <Stack.Screen name="settings/demo" options={{ title: S.demo.title }} />
             </Stack.Protected>
           </Stack>
+          {signedIn ? <LockScreen /> : null}
         </>
       )}
     </SafeAreaProvider>

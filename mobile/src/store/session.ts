@@ -5,6 +5,7 @@ import type { User } from '../api/types';
 import { clearPressMedia } from '../badge/actions';
 import { disconnectBadge } from '../badge/ble';
 import { resetAudio } from '../capture/audioBuffer';
+import { useLock } from './lock';
 import { usePrefs } from './prefs';
 import { b64d, b64e, Identity, KeyBackup, openEnvelope, unwrapIdentity } from '../crypto/e2e';
 
@@ -87,6 +88,7 @@ export const useSession = create<State>((set, get) => ({
         await SecureStore.setItemAsync(K.identity, JSON.stringify({ pk: b64e(identity.publicKey), sk: b64e(identity.privateKey) }));
         await SecureStore.setItemAsync(K.journal, JSON.stringify({ key: b64e(journalKey), version: keyVersion }));
         await SecureStore.setItemAsync(K.token, token);
+        await useLock.getState().load(user.id, true);
         if (attempt !== generation) throw new Error('session_changed');
         set({ token, user, identity, journalKey, keyVersion });
       } catch (error) {
@@ -111,6 +113,7 @@ export const useSession = create<State>((set, get) => ({
   signOut: async () => {
     generation++;
     set({ token: null, user: null, identity: null, journalKey: null, keyVersion: 0 });
+    useLock.getState().close();
     resetAudio();
     clearPressMedia();
     void disconnectBadge().catch(() => {});

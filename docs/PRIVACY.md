@@ -106,6 +106,12 @@ What would go further: running the check-in's sound and vision models on the pho
 
 Not done yet (needed before real use): rate limiting on login, refresh tokens, 2FA for clinicians, and clinician identity verification (anyone can currently sign up as a "clinician"; the patient-approval step is the only gate).
 
+## Locking the app
+
+- Settings → Lock Vera asks for Face ID, Touch ID or the phone's passcode each time Vera is opened, and hides the page in the app switcher (iPhone only). **Off by default.** The phone does the check; Vera never sees face or fingerprint data.
+- 988, the trusted-contact text and the support screen open without unlocking. They show the trusted contacts' names.
+- It hides the screen. It isn't extra encryption, and anyone who knows the phone's passcode can open it.
+
 ## In transit
 
 - All production traffic must be HTTPS. Set `REQUIRE_HTTPS=true` behind a TLS-terminating host. The API then refuses plain HTTP and sends HSTS.
@@ -120,6 +126,7 @@ Not covered: database backups taken before deletion (a real deployment needs a b
 ## Threats Vera does not defend against
 
 - A compromised phone (malware with access to the unlocked app).
+- Someone holding the unlocked phone while Lock Vera is off, or who knows its passcode.
 - A compromised clinician browser or account.
 - A malicious server operator at processing time (see "Where E2E encryption stops").
 - Traffic analysis: the server knows *when* someone checks in, even when it can't read the content.

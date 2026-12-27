@@ -7,6 +7,7 @@ import type { User } from '../../api/types';
 import { BadgeRow } from '../../badge/BadgeRow';
 import { forgetBadge } from '../../badge/ble';
 import { S } from '../../copy/strings';
+import { forgetLock, useLock } from '../../store/lock';
 import { usePrefs } from '../../store/prefs';
 import { forgetMeds, pauseReminders, useMeds } from '../../store/meds';
 import { useSession } from '../../store/session';
@@ -18,6 +19,7 @@ export default function Settings() {
   const setUser = useSession((s) => s.setUser);
   const signOut = useSession((s) => s.signOut);
   const prefs = usePrefs();
+  const lockOn = useLock((l) => l.on);
   const [updatingAnalysis, setUpdatingAnalysis] = useState(false);
 
   if (!user) return null;
@@ -32,6 +34,12 @@ export default function Settings() {
     } finally {
       setUpdatingAnalysis(false);
     }
+  }
+
+  async function setLock(v: boolean) {
+    const result = await useLock.getState().setOn(v).catch(() => 'failed' as const);
+    if (result === 'no_passcode') Alert.alert(S.lock.noPasscodeTitle, S.lock.noPasscode);
+    if (result === 'failed') Alert.alert(S.lock.failed);
   }
 
   function confirmDelete() {
@@ -53,7 +61,7 @@ export default function Settings() {
                   Alert.alert(S.networkError);
                   return;
                 }
-                await Promise.all([forgetBadge(), forgetMeds(user!.id).catch(() => {})]);
+                await Promise.all([forgetBadge(), forgetMeds(user!.id).catch(() => {}), forgetLock(user!.id).catch(() => {})]);
                 await signOut(); // wipes token, keys and journal key from the Keychain
                 Alert.alert(S.settings.deleted);
                 router.replace('/welcome');
@@ -132,6 +140,12 @@ export default function Settings() {
             onChange={setAnalysis}
             disabled={updatingAnalysis}
           />
+        </ListGroup>
+      </Section>
+
+      <Section title={S.settings.privacy}>
+        <ListGroup>
+          <ToggleRow grouped icon="lock-closed-outline" label={S.settings.lock} detail={S.settings.lockDetail} value={lockOn} onChange={setLock} />
         </ListGroup>
       </Section>
 

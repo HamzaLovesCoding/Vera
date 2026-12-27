@@ -54,6 +54,12 @@
         }
       ],
       [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "If you turn on the app lock, Vera uses Face ID to check it's you before showing your journal."
+        }
+      ],
+      [
         "react-native-ble-plx",
         {
           "isBackgroundEnabled": true,

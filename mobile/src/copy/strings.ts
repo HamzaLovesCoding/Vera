@@ -55,6 +55,18 @@ export const S = {
     emailTaken: 'There is already an account with this email.',
   },
 
+  lock: {
+    title: 'Vera is locked',
+    body: 'You can still call 988 without unlocking.',
+    unlock: 'Unlock',
+    prompt: 'Unlock Vera',
+    turnOnPrompt: 'Turn on the lock',
+    turnOffPrompt: 'Turn off the lock',
+    noPasscodeTitle: 'Set a passcode first',
+    noPasscode: 'Your phone has no passcode, so Vera can’t check it’s you. You can set one in your phone’s Settings.',
+    failed: 'Vera couldn’t change the lock. Please try again.',
+  },
+
   setupContact: {
     title: 'Trusted contacts',
     body: 'Double-tap your badge to text these people. You get 5 seconds to change your mind: tap the badge once more, or press Cancel.',
@@ -591,6 +603,9 @@ export const S = {
   settings: {
     title: 'Settings',
     account: 'Account',
+    privacy: 'Privacy',
+    lock: 'Lock Vera',
+    lockDetail: 'Asks for Face ID, Touch ID or your phone’s passcode each time you open it',
     people: 'People and sharing',
     devices: 'Badge and sound',
     patterns: 'Health and patterns',
