@@ -135,6 +135,7 @@ export function PatientView() {
         other: es.filter((e) => e.type === "other").length,
         sleep: avg(sleepByWeek.get(w) ?? []),
         distress: avg(es.map((e) => e.distress)),
+        n: es.length,
       };
     });
 

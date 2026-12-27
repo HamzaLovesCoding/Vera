@@ -17,7 +17,7 @@ const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.l
 const score = (v: number | null) => (v == null ? <span className="text-faint">–</span> : v.toFixed(1));
 
 /** `weeks` comes from the page, so a week with nothing logged is a gap here and lines up with the other charts. */
-export function DistressCard({ summary, weeks, half, cut }: { summary: Summary; weeks: { week: string; distress: number | null }[]; half: number; cut: number }) {
+export function DistressCard({ summary, weeks, half, cut }: { summary: Summary; weeks: { week: string; distress: number | null; n: number }[]; half: number; cut: number }) {
   const ratings = summary.entries.map((e) => e.distress);
   const recent = mean(summary.entries.filter((e) => new Date(e.at).getTime() >= cut).map((e) => e.distress));
   const earlier = mean(summary.entries.filter((e) => new Date(e.at).getTime() < cut).map((e) => e.distress));
@@ -32,7 +32,8 @@ export function DistressCard({ summary, weeks, half, cut }: { summary: Summary; 
                 <CartesianGrid stroke={GRID} vertical={false} />
                 <XAxis dataKey="week" {...axis} allowDuplicatedCategory={false} />
                 <YAxis domain={[1, 5]} ticks={[1, 2, 3, 4, 5]} {...axis} />
-                <Tooltip {...tooltip} cursor={{ stroke: GRID }} />
+                {/* The count is there because one reflection can be a whole week's average. */}
+                <Tooltip {...tooltip} cursor={{ stroke: GRID }} formatter={(v, name, item) => [C.distressPoint(Number(v), item.payload.n), name]} />
                 <Line dataKey="distress" name={C.averageDistress} stroke="#41598a" strokeWidth={2} dot={{ r: 3 }} />
               </LineChart>
             </ResponsiveContainer>
