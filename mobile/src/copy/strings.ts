@@ -486,7 +486,7 @@ export const S = {
     shortNightsDetail: (h: number) => `Distress was higher on days after less than ${h} hours of sleep`,
     sounds: 'Where sounds came from',
     soundsDetail: 'When the mic picked up speech in the last 12 weeks. Vera can mix up a person and a TV.',
-    soundSources: { device: 'A TV, phone or radio', person: 'Someone nearby or another room', own: 'Your own voice', unsure: 'Vera wasn’t sure' },
+    soundSources: { device: 'A TV, phone or radio', person: 'Could be a person or a TV', own: 'Your own voice', unsure: 'Vera wasn’t sure' },
     soundTimes: (n: number, of: number) => `${n} of ${of} times`,
     addHealth: 'Add sleep from Apple Health',
     addHealthSub: 'To see it next to your ratings',
