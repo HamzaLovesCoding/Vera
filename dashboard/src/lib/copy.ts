@@ -1,4 +1,6 @@
 // All clinician-facing text, in one place for review (same idea as mobile/src/copy/strings.ts).
+const countOf = (share: number, n: number) => `${Math.round(share * n)} of ${n}`;
+
 export const C = {
   clinicianArea: "Clinician dashboard",
   app: "Vera — Clinician dashboard",
@@ -117,6 +119,36 @@ export const C = {
   analysisOff: "The patient has turned off pattern analysis, so no flags are generated.",
   refresh: "Refresh",
   generated: (t: string) => `Generated ${t}`,
+  early: "Changes from their usual",
+  earlyHelp: (recent: number) =>
+    `Changes like these can come before a harder period, so they are worth asking about. Vera compares the last ${recent} full days with this patient's own earlier days, never with other people. It only flags a clear move in a harder direction, such as less sleep or more distress. The flags above use a looser test, so the two can differ.`,
+  earlyLimits:
+    "This is not a relapse prediction. It has only been checked on simulated data, so it can miss real changes and flag ordinary ones.",
+  earlyStatus: {
+    not_enough_data: () => "Not enough data yet to compare with this patient's usual.",
+    usual: () => "None of these has clearly moved in a harder direction.",
+    one_change: () => "One area has changed from this patient's usual.",
+    several_changes: (areas: number) => `${areas} areas have changed from this patient's usual.`,
+  } as Record<string, (areas: number) => string>,
+  earlyNeeds: "Vera needs at least 5 weeks of history and at least 3 things to compare.",
+  earlyMissing: "These results are from before this comparison was added. Refresh to include it.",
+  earlyCol: "What Vera tracks",
+  earlyUsualCol: "Usual",
+  earlyRecentCol: (recent: number) => `Last ${recent} days`,
+  earlyChanged: "Changed",
+  earlySame: "Not flagged",
+  earlySignals: {
+    sleep_hours: { name: "Sleep per night", value: (v: number) => `${v.toFixed(1)} h` },
+    night: { name: "Reflections logged at night", value: countOf },
+    experiences: { name: "Logged experiences per week", value: (v: number) => (v * 7).toFixed(1) },
+    distress: { name: "Distress ratings (1–5)", value: (v: number) => v.toFixed(1) },
+    theme: { name: "Reflections about", value: countOf },
+    relief: { name: "Drop in distress after a check-in", value: (v: number) => v.toFixed(1) },
+    coping: { name: "Coping ideas that helped", value: (v: number) => `${Math.round(v * 100)}%` },
+    steps: { name: "Steps per day", value: (v: number) => Math.round(v).toLocaleString() },
+    resting_hr: { name: "Resting heart rate", value: (v: number) => `${Math.round(v)} bpm` },
+    hrv_ms: { name: "Heart rate variability", value: (v: number) => `${Math.round(v)} ms` },
+  } as Record<string, { name: string; value: (v: number, n: number) => string }>,
   reflections: "Reflections",
   reflectionsHelp: "Decrypted in this browser with your key. The server only stores ciphertext.",
   showReflections: "Show reflections",

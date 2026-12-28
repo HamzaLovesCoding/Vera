@@ -522,6 +522,101 @@
         "title": "CopingStat",
         "type": "object"
       },
+      "EarlySignal": {
+        "description": "One thing Vera tracks: the last two weeks next to this person's usual.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "recent": {
+            "title": "Recent",
+            "type": "number"
+          },
+          "usual": {
+            "title": "Usual",
+            "type": "number"
+          },
+          "n_recent": {
+            "title": "N Recent",
+            "type": "integer"
+          },
+          "n_usual": {
+            "title": "N Usual",
+            "type": "integer"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The theme's name, for key 'theme'.",
+            "title": "Label"
+          }
+        },
+        "required": [
+          "key",
+          "area",
+          "recent",
+          "usual",
+          "n_recent",
+          "n_usual",
+          "changed"
+        ],
+        "title": "EarlySignal",
+        "type": "object"
+      },
+      "EarlySigns": {
+        "description": "Changes from the patient's own usual. Not a relapse prediction, and never a probability (docs/DECISIONS.md D56).",
+        "properties": {
+          "status": {
+            "enum": [
+              "not_enough_data",
+              "usual",
+              "one_change",
+              "several_changes"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "recent_days": {
+            "title": "Recent Days",
+            "type": "integer"
+          },
+          "usual_days": {
+            "title": "Usual Days",
+            "type": "integer"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/$defs/EarlySignal"
+            },
+            "title": "Signals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "recent_days",
+          "usual_days",
+          "signals"
+        ],
+        "title": "EarlySigns",
+        "type": "object"
+      },
       "TriggerCount": {
         "properties": {
           "trigger": {
@@ -575,6 +670,18 @@
         },
         "title": "Coping",
         "type": "array"
+      },
+      "early_signs": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/EarlySigns"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "null from an ML service that doesn't have it yet."
       },
       "generated_at": {
         "format": "date-time",

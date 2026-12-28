@@ -13,6 +13,9 @@ Built-in patterns, so the dashboard and insights have something to find:
           toward "commanding voice" in the last 3 weeks. Health + analysis on.
 - Jordan: mostly "reading someone" at work; check-ins help a lot; busier last week.
 - Sam:    evening voices, mostly "inside"; slowly improving over the 60 days.
+- Taylor: steady for 6 weeks, then less sleep, fewer steps, more logged experiences and
+          higher distress over the last 2 weeks, so "Changes from their usual" has something to show.
+          We wrote that change into the data. It isn't based on a real person or a real relapse.
 - Casey:  analysis and health OFF, and not yet connected to the clinician, so
           the invite-code flow can be shown live in the demo.
 
@@ -79,6 +82,15 @@ PERSONAS: List[Dict] = [
         "types": {"voice": 0.4, "misreading": 0.3, "vision": 0.1, "other": 0.2},
         "where": {"outside": 0.4, "inside": 0.4, "unsure": 0.2},
         "triggers": ["shop", "coffee"], "checkin_rate": 0.4, "relief": 1.2, "trend": 0.0, "spike": False,
+    },
+    # Last, so the shared coping stream gives the personas above the same data as before.
+    {
+        "key": "taylor", "name": "Taylor (synthetic)", "analysis": True, "health": True, "connect": True,
+        "rate": 0.45, "short_sleep_boost": 1.2, "sleep": (7.6, 0.7), "hours": (9, 22),
+        "types": {"voice": 0.6, "misreading": 0.2, "vision": 0.1, "other": 0.1},
+        "where": {"outside": 0.5, "inside": 0.3, "unsure": 0.2},
+        "triggers": ["alone", "crowd", "night"], "checkin_rate": 0.45, "relief": 1.2, "trend": 0.0, "spike": False,
+        "change_last_days": 14,
     },
 ]
 
@@ -256,7 +268,8 @@ def seed() -> None:
 
         for i in range(DAYS, -1, -1):
             day = today - timedelta(days=i)
-            sleep = max(3.0, min(10.0, rng.gauss(*persona["sleep"])))
+            changed = 0 < i <= persona.get("change_last_days", 0)
+            sleep = max(3.0, min(10.0, rng.gauss(*persona["sleep"]) - (1.6 if changed else 0)))
             short = sleep < 6
             if persona["health"]:
                 db.add(
@@ -268,7 +281,7 @@ def seed() -> None:
                             "sleep_hours": round(sleep, 2),
                             "resting_hr": round(rng.gauss(64 + (5 if short else 0), 3)),
                             "hrv_ms": round(rng.gauss(48 - (9 if short else 0), 6)),
-                            "steps": max(300, int(rng.gauss(6500 - (1500 if short else 0), 2200))),
+                            "steps": max(300, int(rng.gauss(6500 - (1500 if short else 0) - (2000 if changed else 0), 2200))),
                             # As the phone sends it, so evening entries match the right day's sleep.
                             "utc_offset_min": int(_local(day, 12).astimezone().utcoffset().total_seconds() // 60),
                         },
@@ -279,6 +292,8 @@ def seed() -> None:
             lam = persona["rate"] * (persona["short_sleep_boost"] if short else 1.0) * (1 + persona["trend"] * progress)
             if persona["spike"] and i < 7:
                 lam *= 2.2
+            if changed:
+                lam *= 3
             n = _poisson(rng, max(lam, 0.05))
 
             for _ in range(n):
@@ -288,7 +303,7 @@ def seed() -> None:
                 at = _local(day, rng.randint(*persona["hours"]), rng.randint(0, 59))
                 if at > now:
                     at = now - timedelta(minutes=rng.randint(5, 120))
-                distress = _clamp(rng.gauss(3.0 + (0.8 if short else 0) - 0.8 * max(0, -persona["trend"]) * progress, 0.8))
+                distress = _clamp(rng.gauss(3.0 + (0.8 if short else 0) + (1.0 if changed else 0) - 0.8 * max(0, -persona["trend"]) * progress, 0.8))
                 if kind == "other":
                     distress = min(distress, 2)
                 fields = {

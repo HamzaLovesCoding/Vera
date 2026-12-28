@@ -37,11 +37,30 @@ export type Summary = {
 };
 /** help_rate: mean of the patient's "Did that help?" answers (helped 1, a little 0.5, no 0). */
 export type CopingStat = { strategy: string; suggested: number; rated: number; help_rate: number | null };
+/** One thing Vera tracks: the last two weeks next to this patient's own usual. */
+export type EarlySignal = {
+  key: "sleep_hours" | "night" | "experiences" | "distress" | "theme" | "relief" | "coping" | "steps" | "resting_hr" | "hrv_ms";
+  area: string;
+  recent: number;
+  usual: number;
+  n_recent: number;
+  n_usual: number;
+  changed: boolean;
+  label?: string | null;
+};
+export type EarlySigns = {
+  status: "not_enough_data" | "usual" | "one_change" | "several_changes";
+  recent_days: number;
+  usual_days: number;
+  signals: EarlySignal[];
+};
 export type Insights = {
   baseline_flags: { title: string; detail: string }[];
   top_triggers: { trigger: string; count: number }[];
   distress_change: number | null;
   coping?: CopingStat[];
+  /** Missing from an ML service that doesn't have it yet, or from results saved before it did. */
+  early_signs?: EarlySigns | null;
   generated_at: string;
 };
 export type Toolkit = { strategies: { id: string; approved: boolean }[] };

@@ -35,6 +35,7 @@ from ml_client import (
     VisionResult,
     VoiceEnrollment,
 )
+from ml_early_signs import early_signs
 
 _rng = random.Random()
 
@@ -481,6 +482,7 @@ def get_insights(patient_id: str, data: InsightsInput) -> Insights:
         top_triggers=top,
         distress_change=change,
         coping=_coping_stats(data),
+        early_signs=early_signs(data.model_dump(mode="json")),
         generated_at=datetime.now(timezone.utc),
     )
 

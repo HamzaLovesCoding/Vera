@@ -100,6 +100,28 @@ class CopingStat(BaseModel):
     help_rate: Optional[float] = Field(description="Mean rating, helped=1, a little=0.5, no=0. null if never rated.")
 
 
+class EarlySignal(BaseModel):
+    """One thing Vera tracks: the last two weeks next to this person's usual."""
+
+    key: str
+    area: str
+    recent: float
+    usual: float
+    n_recent: int
+    n_usual: int
+    changed: bool
+    label: Optional[str] = Field(default=None, description="The theme's name, for key 'theme'.")
+
+
+class EarlySigns(BaseModel):
+    """Changes from the patient's own usual. Not a relapse prediction, and never a probability (docs/DECISIONS.md D56)."""
+
+    status: Literal["not_enough_data", "usual", "one_change", "several_changes"]
+    recent_days: int
+    usual_days: int
+    signals: List[EarlySignal]
+
+
 class Insights(BaseModel):
     baseline_flags: List[BaselineFlag]
     top_triggers: List[TriggerCount]
@@ -108,6 +130,9 @@ class Insights(BaseModel):
         "Negative means distress went down. null if no check-ins."
     )
     coping: List[CopingStat] = Field(default_factory=list, description="How each suggested strategy was rated.")
+    early_signs: Optional[EarlySigns] = Field(
+        default=None, description="null from an ML service that doesn't have it yet."
+    )
     generated_at: datetime
 
 
@@ -332,6 +357,9 @@ def get_insights(patient_id: str, data: InsightsInput) -> Insights:
     for flag in result.baseline_flags:
         flag.detail = _guard(flag.detail, "A pattern was noted; details withheld by Vera's language check.", "flag")
         flag.title = _guard(flag.title, "Pattern to discuss", "flag")
+    for signal in result.early_signs.signals if result.early_signs else []:
+        if signal.label:
+            signal.label = _guard(signal.label, "one theme", "early sign")
     return result
 
 

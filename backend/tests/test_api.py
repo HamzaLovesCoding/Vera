@@ -542,3 +542,22 @@ def test_record_writes_invalidate_insights(patient, clinician, kind):
     assert patient.patch(path, patch).status_code == 200
     with SessionLocal() as db:
         assert db.get(InsightsCache, patient.id) is None
+
+
+def test_early_signs_compare_a_patient_with_their_own_usual(patient, clinician):
+    connect(patient, clinician)
+    patient.patch("/me/settings", json={"analysis_enabled": True, "health_sharing_enabled": True})
+    url = f"/clinician/patients/{patient.id}/insights?refresh=true"
+    assert clinician.get(url).json()["insights"]["early_signs"]["status"] == "not_enough_data"
+
+    today = date.today()
+    days = [{"day": (today - timedelta(days=i)).isoformat(), "sleep_hours": (5 if i <= 14 else 7.5) + 0.2 * (i % 3),
+             "steps": (3500 if i <= 14 else 7000) + 200 * (i % 4), "resting_hr": 64 + i % 3} for i in range(1, 56)]
+    patient.post("/health/daily", json={"days": days})
+    early = clinician.get(url).json()["insights"]["early_signs"]
+    assert early["status"] == "several_changes"
+    assert {s["key"] for s in early["signals"] if s["changed"]} == {"sleep_hours", "steps"}
+
+    # Turning health sharing off takes the numbers back out.
+    patient.patch("/me/settings", json={"health_sharing_enabled": False})
+    assert clinician.get(url).json()["insights"]["early_signs"]["status"] == "not_enough_data"

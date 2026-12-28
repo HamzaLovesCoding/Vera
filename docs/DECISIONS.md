@@ -235,3 +235,20 @@ The last three always cover 12 weeks, so they don't come and go when the chart's
 **Left to the dashboard:** themes and how they change, the full trigger list, before and after averages, ideas that didn't help, and heart and step data. The dashboard also shows the full numbers behind everything on the person's page: weekly average distress and how many reflections got each rating, every time of day, distress after short and longer nights, and every sound result, including no speech. Both use the same cut-offs (3 or higher is harder, under 6 hours is a short night). A ranked list of someone's hardest experiences gives them nothing to act on. "Feeling watched" was also counted twice, as a theme and as a trigger, from the same words. Missed medication is left out for the reason in D48.
 
 **Tradeoffs:** the dashboard covers 60 days and the person's patterns cover 12 weeks, so counts can differ for someone with a longer history. Time of day uses the patient's time zone, which only arrives with Apple Health; without it the dashboard uses the clinician's and says so. The person sees less than their clinician does, so the sharing screen and the access log now name what clinicians see instead of calling it "trends". The thresholds are judgement calls, not clinically validated. If distress was lower after short nights, the page doesn't say so, because it could read as a reason to sleep less. **No dependencies added.**
+
+### D56. "Changes from their usual", not a relapse prediction
+The dashboard now has a card that compares a patient's last 14 full days with their own earlier days. It uses everything the insights service gets: sleep, steps, resting heart rate, heart rate variability, logged experiences, distress, themes, reflections logged at night, how much distress drops after a check-in, and whether coping ideas helped. It marks what moved in a harder direction, and says how many separate areas did.
+
+**Why it doesn't predict relapse.** We have no record of a single real relapse, so there is nothing to train or test a prediction on. Our demo data was written by us, and a model trained on it would only learn what we made up. Published models with real relapses are still uneven: one caught a median of 25% of the periods before a relapse (Adler 2020, doi 10.2196/19962), another reported 89% sensitivity and 75% specificity (Henson 2021, doi 10.1038/s41398-020-01123-7). Our own CrossCheck test also found phone sensors did worse than chance for a new person. A "relapse risk" number would look like a finding, and a low one could reassure someone who shouldn't be reassured. So the card shows the numbers and gives no score or probability.
+
+**What we borrowed from that research:** comparing people only with themselves, and treating changes in two areas at once as more notable than one.
+
+**Rules**
+- At least 21 days of history before the 14, and at least 3 things to compare. Otherwise it says there isn't enough data.
+- Today is left out because it isn't over. If nothing was logged for two weeks, that counts as missing, never as good.
+- Signals in the same area (say, short sleep and night-time logging) count as one change.
+- It uses the pattern analysis switch the patient already controls, so nothing new is collected or shared.
+
+**Checked only on simulated people** (`research/early_signs_sim.py` in the ML repo, 2,000 each): 7% of steady people had one area flagged and under 1% had two or more. When we made most signals clearly worse, 99% had two or more; with half that change, 41% did. That tests the arithmetic, not real life.
+
+**Tradeoffs:** the cut-offs are judgement calls, not clinically validated, and no clinician has reviewed this card. Two weeks is slow, so a sudden change can be missed. The older theme flag above the card uses a looser test, so the two can disagree. `backend/ml_early_signs.py` is a copy of the ML repo's file, so mock mode shows the same result as the real service. **No dependencies added.**

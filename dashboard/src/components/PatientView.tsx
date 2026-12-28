@@ -23,6 +23,7 @@ import { useSession } from "@/lib/session";
 import type { Insights, Reflection, Summary } from "@/lib/types";
 import { axis, GRID, legend, tooltip } from "./chartStyle";
 import { ToolkitCard, WhatHelped } from "./CopingCards";
+import { EarlySignsCard } from "./EarlySignsCard";
 import { HealthCard } from "./HealthCard";
 import { VeraMark } from "./Logo";
 import { DistressCard, HARDER_FROM, SleepDistressCard, SoundsCard, TimeOfDayCard } from "./PatternCards";
@@ -247,6 +248,9 @@ export function PatientView() {
           </>
         )}
       </Card>
+
+      {/* The flags card above already says so when analysis is off, loading or unavailable. */}
+      {insights?.enabled && insights.insights ? <EarlySignsCard early={insights.insights.early_signs} /> : null}
 
       <div className="grid lg:grid-cols-2 gap-6">
         {insights?.enabled ? (

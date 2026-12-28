@@ -191,6 +191,10 @@ Response
   "top_triggers": [{ "trigger": "poor sleep", "count": 32 }],
   "distress_change": -1.2,
   "coping": [{ "strategy": "hum", "suggested": 9, "rated": 6, "help_rate": 0.67 }],
+  "early_signs": {
+    "status": "one_change", "recent_days": 14, "usual_days": 45,
+    "signals": [{ "key": "sleep_hours", "area": "sleep", "recent": 5.7, "usual": 7.6, "n_recent": 14, "n_usual": 45, "changed": true }]
+  },
   "generated_at": "2026-11-26T20:21:47Z"
 }
 ```
@@ -201,6 +205,7 @@ Response
 | `top_triggers` | Most common first |
 | `distress_change` | Mean of (after − before) across rated check-ins. Negative = distress went down. `null` if none. |
 | `coping` | Optional. Per strategy: times suggested, times rated, and the mean rating (helped 1, a little 0.5, no 0), `null` if never rated. Shown on the dashboard as "What helped". Situation patterns ("humming helped more in the evening") go in `baseline_flags`. |
+| `early_signs` | Optional. The last 14 full days next to the patient's own earlier days, shown as "Changes from their usual". **Not a relapse prediction and never a probability** (DECISIONS D56). `status` counts areas, not signals: `usual`, `one_change`, `several_changes` (2 or more), or `not_enough_data`. `experiences` is per day; `night` and `theme` are shares from 0 to 1; `label` names the theme. |
 | `generated_at` | ISO 8601 |
 
 ## 7. `POST /v1/suggest_coping`

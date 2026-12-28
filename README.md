@@ -155,10 +155,11 @@ npm run typecheck && npm run check:copy && npm run check:extract
 
 | Who | Email | Password | Notes |
 |---|---|---|---|
-| Clinician | `clinician@demo.vera.test` | `vera-demo-clinician` | Has access to James, Jordan, Sam |
+| Clinician | `clinician@demo.vera.test` | `vera-demo-clinician` | Has access to James, Jordan, Sam, Taylor |
 | James | `james@demo.vera.test` | `vera-demo-patient` | More episodes after short sleep |
 | Jordan | `jordan@demo.vera.test` | `vera-demo-patient` | Misreading at work; busier last week |
 | Sam | `sam@demo.vera.test` | `vera-demo-patient` | Evening voices, improving |
+| Taylor | `taylor@demo.vera.test` | `vera-demo-patient` | Steady, then less sleep and fewer steps for 2 weeks ("Changes from their usual") |
 | Casey | `casey@demo.vera.test` | `vera-demo-patient` | Analysis/health off; not connected (use for the live invite demo) |
 
 ---

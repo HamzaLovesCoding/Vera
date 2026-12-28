@@ -139,3 +139,23 @@ def test_unapproved_ml_suggestion_is_dropped(monkeypatch):
     monkeypatch.setattr(settings, "use_mock_ml", False)
     monkeypatch.setattr(ml_client, "_post", lambda *args: response)
     assert ml_client.suggest_coping(None, [], ctx).strategy is None
+
+
+def test_early_signs_are_language_checked_and_optional():
+    signs = ml_client.EarlySigns(
+        status="one_change", recent_days=14, usual_days=46,
+        signals=[ml_client.EarlySignal(key="theme", area="themes", recent=0.6, usual=0.1, n_recent=9, n_usual=20,
+                                       changed=True, label="paranoid thoughts")],
+    )
+    result = ml_mocks.get_insights("p", ml_client.InsightsInput(window_days=60, checkins=[], entries=[], health=[]))
+    assert result.early_signs.status == "not_enough_data"
+    result.early_signs = signs
+    original, ml_mocks.get_insights = ml_mocks.get_insights, lambda *a: result
+    try:
+        out = ml_client.get_insights("p", None)
+    finally:
+        ml_mocks.get_insights = original
+    assert out.early_signs.signals[0].label == "one theme"
+    old = result.model_dump(mode="json")
+    del old["early_signs"]                       # an ML service from before this existed still works
+    assert ml_client.Insights.model_validate(old).early_signs is None
