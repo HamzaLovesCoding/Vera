@@ -261,7 +261,7 @@ export const S = {
     tv: 'a TV',
     phone_speaker: 'a phone speaker or call',
     radio_music: 'a radio, podcast or music',
-    person_nearby: 'someone nearby',
+    person_nearby: 'a person or a TV',
     next_room: 'another room',
     user: 'your own voice',
     unknown: "Vera isn't sure",

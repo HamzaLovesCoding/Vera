@@ -88,7 +88,7 @@ export const C = {
   checkinsCol: "Check-ins",
   noCheckinsYet: "No check-ins in this window.",
   sources: {
-    person_nearby: "Someone nearby",
+    person_nearby: "A person or a TV",
     next_room: "Speech from another room",
     tv: "TV",
     phone_speaker: "Phone speaker",
